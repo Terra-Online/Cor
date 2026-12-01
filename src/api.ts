@@ -29,10 +29,12 @@ export type ManagementSnapshot = {
 export type ModerationAction =
   | { action: 'approve' | 'reject' | 'send_to_manual'; snapshotId: string; expectedReviewStatus: 'pending_openai' | 'pending_audit'; note?: string }
   | { action: 'disable'; snapshotId: string; expectedLifecycleVersion: number }
+  | { action: 'restore'; expectedLifecycleVersion: number; note?: string }
   | { action: 'clear_flags' };
 export type ActionName = ModerationAction['action'];
 
 export type PendingSubmission = {
+  deletedAt?: string | null;
   lifecycleVersion?: number;
   frontier: ManagementSnapshot;
   publicSnapshot: ManagementSnapshot | null;
@@ -409,12 +411,15 @@ export async function listDuplicateMarkerImages(markerId: string, options: {
 export async function performModerationAction(
   id: string,
   command: ModerationAction,
-): Promise<{ ok: true; actorUserId: string; outcome: 'committed' | 'no_op' }> {
-  const response = await fetch(`${DATA_API_BASE}/moderation/v1/${encodeURIComponent(id)}/status`, {
-    method: 'PATCH',
+): Promise<{ ok: true; outcome: 'committed' | 'no_op' }> {
+  const submissionId = encodeURIComponent(id);
+  const restore = command.action === 'restore';
+  const path = restore ? `submissions/${submissionId}/restore` : `${submissionId}/status`;
+  const response = await fetch(`${DATA_API_BASE}/moderation/v1/${path}`, {
+    method: restore ? 'POST' : 'PATCH',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(command),
+    body: JSON.stringify(restore ? { expectedLifecycleVersion: command.expectedLifecycleVersion, note: command.note } : command),
   });
   if (!response.ok) throw await toApiError(response);
   return await response.json();

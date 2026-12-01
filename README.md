@@ -65,9 +65,10 @@ The UI also verifies the OEM session through Bayes and only allows users with ro
 
 The inspector shows the latest submitted version (frontier), the currently public
 version, review status, deletion facts and retained flags separately. Review and
-disable bind the clicked frontier. Clear flags binds the returned report target,
-which can be an earlier public version. Hidden and terminal content has no restore
-action. Retained reports covers both comments and images across all dates, in
+disable bind the clicked frontier. Administrators can restore an author-deleted or
+disabled submission from the inspector when its lifecycle version is available.
+The snapshot's review status still determines public visibility after restoration.
+Clear flags acts on the submission. Retained reports covers both comments and images across all dates, in
 100-row pages; actions reset the list to its first page.
 
 Bulk actions are independent requests. The UI waits for every outcome, refreshes

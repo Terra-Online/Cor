@@ -38,19 +38,29 @@ type AccessState =
 type BusyAction = { id: string; action: ActionName | 'ai' } | null;
 
 // Presentation eligibility only. Bayes validates every transition and concurrency guard.
+function isDeleted(item: PendingSubmission): boolean {
+  return Boolean(item.deletedAt ?? item.authorDeletedAt ?? item.adminDeletedAt);
+}
+
 function availableActions(item: PendingSubmission): ActionName[] {
   const actions: ActionName[] = [];
-  if (!item.authorDeletedAt && !item.adminDeletedAt) {
+  if (!isDeleted(item)) {
     if (item.frontier.reviewStatus === 'pending_openai' || item.frontier.reviewStatus === 'pending_audit') {
       actions.push('approve', 'reject');
       if (item.frontier.reviewStatus === 'pending_openai') actions.push('send_to_manual');
     }
     actions.push('disable');
+  } else if (typeof item.lifecycleVersion === 'number') {
+    actions.push('restore');
   }
   if ((item.flagCount ?? 0) > 0) actions.push('clear_flags');
   return actions;
 }
 function captureAction(item: PendingSubmission, action: ActionName, note: string): ModerationAction {
+  if (action === 'restore') {
+    if (item.lifecycleVersion === undefined) throw new Error('Refresh to load the deletion version.');
+    return { action, expectedLifecycleVersion: item.lifecycleVersion, ...(note.trim() ? { note: note.trim() } : {}) };
+  }
   if (action === 'disable') return { action, snapshotId: item.frontier.snapshotId, expectedLifecycleVersion: item.lifecycleVersion ?? 0 };
   if (action === 'clear_flags') return { action };
   const phase = item.frontier.reviewStatus;
@@ -58,7 +68,7 @@ function captureAction(item: PendingSubmission, action: ActionName, note: string
   return { action, snapshotId: item.frontier.snapshotId, expectedReviewStatus: phase, ...(note.trim() ? { note: note.trim() } : {}) };
 }
 function actionError(error: unknown): string {
-  if (error instanceof ApiClientError && error.status === 409) return 'Conflict: content or review phase changed. Inspect the refreshed row and click again.';
+  if (error instanceof ApiClientError && error.status === 409) return 'Conflict: the submission changed. Inspect the refreshed row and click again.';
   if (error instanceof ApiClientError && error.status === 422) return 'Contract mismatch (422): the client command was rejected. Update the client/backend contract before trying again.';
   return `${error instanceof Error ? error.message : 'Action failed'}. Inspect the refreshed outcome before another action.`;
 }
@@ -931,7 +941,7 @@ export default function App() {
                 placeholder="Moderator note"
               />
               <div className="actions">
-                {selected.frontier.reviewStatus === 'pending_openai' && !selected.authorDeletedAt && !selected.adminDeletedAt && (
+                {selected.frontier.reviewStatus === 'pending_openai' && !isDeleted(selected) && (
                   <button
                     type="button"
                     onClick={() => void sendCurrentToAi()}
@@ -1317,7 +1327,7 @@ function renderStateActions({ selectedVisibleItems, loading, updateMany, sendSel
   </>;
 }
 function actionLabel(action: ActionName): string {
-  return { approve: 'Approve', reject: 'Reject', send_to_manual: 'Send to manual', disable: 'Disable submission', clear_flags: 'Clear flags' }[action];
+  return { approve: 'Approve', reject: 'Reject', send_to_manual: 'Send to manual', disable: 'Disable submission', restore: 'Restore submission', clear_flags: 'Clear flags' }[action];
 }
 function PublicSnapshotImage({ filePath }: { filePath: string }) {
   const [url, setUrl] = useState<string | null>(null);

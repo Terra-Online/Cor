@@ -9,7 +9,7 @@ let host: HTMLDivElement;
 let requests: { url: URL; body: Record<string, unknown> }[];
 let rows: PendingSubmission[];
 let reads: URL[];
-let respondToPatch: (url: URL, body: Record<string, unknown>) => Promise<Response>;
+let respondToAction: (url: URL, body: Record<string, unknown>) => Promise<Response>;
 let nextOffset: number | null;
 
 function row(id = 'comment'): PendingSubmission {
@@ -76,17 +76,17 @@ beforeEach(() => {
   requests = [];
   reads = [];
   nextOffset = null;
-  respondToPatch = async () => Response.json({ ok: true, actorUserId: 'admin', outcome: 'committed' });
+  respondToAction = async () => Response.json({ ok: true, actorUserId: 'admin', outcome: 'committed' });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, 'http://localhost');
       if (url.pathname === '/api/uploads/v1/file/images/A.webp') return Response.json({ message: 'Image file was not found.' }, { status: 404 });
       if (url.pathname.endsWith('/session')) return Response.json({ user: { uid: 'admin', role: 'a' } });
-      if (init?.method === 'PATCH') {
+      if (init?.method === 'PATCH' || (init?.method === 'POST' && url.pathname.endsWith('/restore'))) {
         const body = JSON.parse(String(init.body));
         requests.push({ url, body });
-        return respondToPatch(url, body);
+        return respondToAction(url, body);
       }
       reads.push(url);
       return Response.json({
@@ -126,7 +126,7 @@ it('settles a partial bulk failure before refreshing once and never replays succ
     },
   ];
   let finish: (response: Response) => void = () => {};
-  respondToPatch = async (url) =>
+  respondToAction = async (url) =>
     url.pathname.includes('/one/')
       ? Response.json({ code: 'MODERATION_CONFLICT' }, { status: 409 })
       : new Promise((resolve) => {
@@ -156,7 +156,7 @@ it('settles a partial bulk failure before refreshing once and never replays succ
 
 it('exposes 422 without legacy fallback and refreshes a stale single review before a new click', async () => {
   await mount();
-  respondToPatch = async () => {
+  respondToAction = async () => {
     rows = [
       { ...row(), frontier: { ...row().frontier, reviewStatus: 'pending_audit' } },
     ];
@@ -173,7 +173,7 @@ it('exposes 422 without legacy fallback and refreshes a stale single review befo
     'Send to manual',
   );
   expect(requests).toHaveLength(1);
-  respondToPatch = async () => Response.json({ code: 'VALIDATION_ERROR' }, { status: 422 });
+  respondToAction = async () => Response.json({ code: 'VALIDATION_ERROR' }, { status: 422 });
   await click('Reject');
   expect(requests[1].body).toEqual({ action: 'reject', snapshotId: 'B', expectedReviewStatus: 'pending_audit' });
   expect(host.textContent).toContain('Contract mismatch (422)');
@@ -262,11 +262,45 @@ it('captures disable on B separately from review and shows both image versions',
   expect(requests[0].body).toEqual({ action: 'disable', snapshotId: 'B', expectedLifecycleVersion: 2 });
 });
 
+it('restores an author deletion using the inspected lifecycle version and keeps its rejected review', async () => {
+  const rejected: PendingSubmission = {
+    ...row('archived'),
+    status: 'stale',
+    frontier: { ...row().frontier, reviewStatus: 'rejected' },
+    publicSnapshot: null,
+    authorDeletedAt: '2026-11-01',
+    lifecycleVersion: 1,
+  };
+  rows = [rejected];
+  await mount();
+  respondToAction = async () => {
+    rows = [{ ...rejected, lifecycleVersion: 3 }];
+    return Response.json({ code: 'MODERATION_CONFLICT' }, { status: 409 });
+  };
+  await click('Restore submission');
+  expect(requests).toHaveLength(1);
+  expect(requests[0].url.pathname).toBe('/api/moderation/v1/submissions/archived/restore');
+  expect(requests[0].body).toEqual({ expectedLifecycleVersion: 1 });
+  expect(host.textContent).toContain('Conflict:');
+
+  respondToAction = async () => {
+    rows = [{ ...rejected, lifecycleVersion: 4, authorDeletedAt: null }];
+    return Response.json({ ok: true, outcome: 'committed', lifecycleVersion: 4 });
+  };
+  await click('Restore submission');
+  expect(requests).toHaveLength(2);
+  expect(requests[1].body).toEqual({ expectedLifecycleVersion: 3 });
+  const inspector = host.querySelector('.inspector')!;
+  expect(inspector.textContent).toContain('Review statusrejected');
+  expect(inspector.textContent).toContain('Hidden: no currently public version.');
+  expect(inspector.textContent).not.toContain('Restore submission');
+});
+
 
 it('keeps a pending click bound to its original row while the inspector selection changes', async () => {
   rows = [row('one'), { ...row('two'), frontier: { ...row().frontier, snapshotId: 'C' } }];
   let finish: (response: Response) => void = () => {};
-  respondToPatch = async () =>
+  respondToAction = async () =>
     new Promise((resolve) => {
       finish = resolve;
     });
