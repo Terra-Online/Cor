@@ -74,6 +74,7 @@ function UserReportContent({ report }: { report: UserRegistrationReport }) {
   const { locale } = useReportLocale();
   const copy = USER_COPY[locale];
   const daily = useMemo(() => fillDailyCounts(report.daily), [report.daily]);
+  const colors = ['#d96248', '#1d48bd', '#2f7a58', '#ffc428', '#7b6d8d', '#777777'];
   return <>
     <DatePeriod first={report.firstRegistrationDate} last={report.lastRegistrationDate} empty={copy.noPeriod} />
     <Metrics label={copy.metricsLabel} items={[
@@ -81,9 +82,11 @@ function UserReportContent({ report }: { report: UserRegistrationReport }) {
       [copy.lastSevenDays, daily.slice(-7).reduce((sum, item) => sum + item.count, 0)],
       [copy.today, daily.at(-1)?.count ?? 0],
     ]} />
-    <CountTrend items={daily} title={copy.daily} unit={copy.person} empty={copy.noRegistrations} />
-    <SharePanel title={copy.sourceShare} total={report.sources.reduce((sum, item) => sum + item.count, 0)} empty={copy.noSources}
-      items={report.sources.map(item => ({ key: item.source, label: sourceLabel(item.source, locale), count: item.count }))} />
+    <div className="report-registration-grid">
+      <CountTrend items={daily} title={copy.daily} unit={copy.person} empty={copy.noRegistrations} />
+      <SharePanel centerValue={report.totalUsers} centerLabel={copy.totalUsers} title={copy.sourceShare} total={report.sources.reduce((sum, item) => sum + item.count, 0)} empty={copy.noSources}
+      items={report.sources.map((item, i) => ({ key: item.source, label: sourceLabel(item.source, locale), count: item.count, color: colors[i % colors.length] }))} />
+    </div>
   </>;
 }
 

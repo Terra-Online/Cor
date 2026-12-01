@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatReportDate, formatReportInteger, useReportLocale } from './reportLocale';
 
 const COPY = {
-  'zh-CN': { range: '日期范围', days: ' 天', all: '全部', empty: '暂无数据', total: '范围合计', peak: '单日峰值' },
-  'zh-HK': { range: '日期範圍', days: ' 日', all: '全部', empty: '暫無數據', total: '範圍合計', peak: '單日高峰' },
-  en: { range: 'Date range', days: ' days', all: 'All', empty: 'No data available', total: 'Range total', peak: 'Daily peak' },
+  'zh-CN': { range: '日期范围', days: ' 天', all: '全部', empty: '暂无数据', total: '范围合计', peak: '单日峰值', week: '周一至周六', sunday: '周日' },
+  'zh-HK': { range: '日期範圍', days: ' 日', all: '全部', empty: '暫無數據', total: '範圍合計', peak: '單日高峰', week: '週一至週六', sunday: '週日' },
+  en: { range: 'Date range', days: ' days', all: 'All', empty: 'No data available', total: 'Range total', peak: 'Daily peak', week: 'Mon–Sat', sunday: 'Sunday' },
 };
 
 export function EmptyReport({ children }: { children?: ReactNode }) {
@@ -30,16 +30,42 @@ export function BarTrack({ percent }: { percent: number }) {
   return <span className="report-track" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(percent, 100))}%` }} /></span>;
 }
 
-export function SharePanel({ title, items, total, empty }: { title: string; items: { key: string; label: string; count: number }[]; total: number; empty: string }) {
+type ShareRow = { key: string; label: string; count: number; color: string };
+
+export const chartColors = [
+  '#1d48bd', '#d96248', '#2f7a58', '#ffc428', '#7b6d8d', '#287b8e', '#9d3d55',
+  '#777777', '#47763c', '#b16e2f', '#455c91', '#866a35', '#5f4776', '#3f7770',
+];
+
+export function SharePanel({ title, items, total, centerValue = total, centerLabel, empty }: {
+  title: string; items: ShareRow[]; total: number; centerValue?: number; centerLabel: string; empty: string;
+}) {
   const { locale } = useReportLocale();
+  if (!total || !items.length) return <Panel title={title}><EmptyReport>{empty}</EmptyReport></Panel>;
+
+  let end = 0;
+  const stops = items.map(item => {
+    const start = end;
+    end += item.count / total * 100;
+    return `${item.color} ${start}% ${end}%`;
+  });
+  // Keep a neutral remainder when a report includes only part of its total.
+  stops.push(`var(--line) ${Math.min(end, 100)}% 100%`);
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   return <Panel title={title}>
-    {total > 0 && items.length ? <ul className="report-shares">{items.map(item => {
-      const share = item.count / total;
-      return <li key={item.key}>
-        <span>{item.label}</span><strong>{formatReportInteger(item.count, locale)}</strong><small>{new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(share)}</small>
-        <BarTrack percent={share * 100} />
-      </li>;
-    })}</ul> : <EmptyReport>{empty}</EmptyReport>}
+    <div className="report-distribution">
+      <div className="report-donut" style={{ backgroundImage: `conic-gradient(${stops.join(', ')})` }}>
+        <div><strong>{formatReportInteger(centerValue, locale)}</strong><span>{centerLabel}</span></div>
+      </div>
+      <ul className="report-distribution-legend">
+        {items.map(item => <li key={item.key}>
+          <i aria-hidden="true" style={{ backgroundColor: item.color }} />
+          <span>{item.label}</span>
+          <strong>{formatReportInteger(item.count, locale)}</strong>
+          <small>{percent.format(item.count / total)}</small>
+        </li>)}
+      </ul>
+    </div>
   </Panel>;
 }
 
@@ -79,9 +105,9 @@ export function RangeControl({ range, onChange, options = standardRanges }: { ra
   </div>;
 }
 
-export type ChartDay = { date: string; count: number; secondary?: number; description: string };
+export type ChartDay = { date: string; count: number; secondary?: number; highlight?: boolean; description: string };
 
-export function DailyChart({ items, label, empty, barClassName = '', legend }: { items: ChartDay[]; label: string; empty?: string; barClassName?: string; legend?: [string, string] }) {
+export function DailyChart({ items, label, empty, barClassName = '', legend }: { items: ChartDay[]; label: string; empty?: string; barClassName?: string; legend?: { label: string; color: string }[] }) {
   const { locale } = useReportLocale();
   const scroll = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState('');
@@ -93,17 +119,17 @@ export function DailyChart({ items, label, empty, barClassName = '', legend }: {
   const maximum = Math.max(1, ...items.map(item => item.count + (item.secondary ?? 0)));
   const labelDate = (value: string) => formatReportDate(value, locale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   return <div className="report-chart" role="group" aria-label={label}>
-    {legend && <div className="report-legend">{legend.map(name => <span key={name}>{name}</span>)}</div>}
+    {legend && <div className="report-legend">{legend.map(({ label, color }) => <span key={label}><i style={{ background: color }} />{label}</span>)}</div>}
     <div className="report-chart-readout"><time dateTime={active.date}>{labelDate(active.date)}</time><span>{active.description}</span></div>
     <div className="report-chart-grid">
-      <div className="report-y-axis" aria-hidden="true"><span>{formatReportInteger(maximum, locale)}</span><span>0</span></div>
+      <div className="report-y-axis" aria-hidden="true"><span>{formatReportInteger(maximum, locale)}</span><span>{(maximum / 2).toLocaleString(locale)}</span><span>0</span></div>
       <div className="report-chart-scroll" ref={scroll}>
         <div className="report-chart-inner" style={{ minWidth: items.length * 5 }}>
           <div className="report-chart-bars">
             {items.map((item, index) => (
               <button className={`report-chart-day ${barClassName}`} type="button" key={item.date}
                 aria-label={`${item.date} · ${item.description}`} title={`${item.date} · ${item.description}`}
-                tabIndex={item === active ? 0 : -1} data-selected={item === active}
+                data-highlight={item.highlight || undefined} tabIndex={item === active ? 0 : -1} data-selected={item === active}
                 onClick={() => setSelected(item.date)} onFocus={() => setSelected(item.date)} onPointerEnter={() => setSelected(item.date)}
                 onKeyDown={event => {
                   const destinations: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: items.length - 1 };
@@ -117,7 +143,9 @@ export function DailyChart({ items, label, empty, barClassName = '', legend }: {
               </button>
             ))}
           </div>
-          <div className="report-x-axis" aria-hidden="true"><span>{labelDate(items[0].date)}</span><span>{labelDate(items[items.length - 1].date)}</span></div>
+          <div className="report-x-axis" aria-hidden="true"><span>{labelDate(items[0].date)}</span>
+            {items.length > 2 && <span>{labelDate(items[Math.floor((items.length - 1) / 2)].date)}</span>}
+            {items.length > 1 && <span>{labelDate(items[items.length - 1].date)}</span>}</div>
         </div>
       </div>
     </div>
@@ -134,6 +162,15 @@ export function CountTrend({ items, title, unit, empty }: { items: DailyCount[];
       <span>{copy.total} <b>{formatReportInteger(visible.reduce((sum, item) => sum + item.count, 0), locale)}</b></span>
       <span>{copy.peak} <b>{formatReportInteger(Math.max(...visible.map(item => item.count)), locale)}</b></span>
     </div>}
-    <DailyChart label={title} empty={empty} items={visible.map(item => ({ ...item, description: formatReportInteger(item.count, locale) + unit }))} />
+    <DailyChart
+      label={title}
+      empty={empty}
+      legend={[{ label: copy.week, color: 'var(--series)' }, { label: copy.sunday, color: 'var(--highlight)' }]}
+      items={visible.map(item => ({
+        ...item,
+        highlight: new Date(item.date + 'T00:00:00Z').getUTCDay() === 0,
+        description: formatReportInteger(item.count, locale) + unit,
+      }))}
+    />
   </Panel>;
 }

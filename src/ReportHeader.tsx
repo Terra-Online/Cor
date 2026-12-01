@@ -60,7 +60,7 @@ export default function ReportHeader<T>({
 
   const updated = state.status === 'ready' ? generatedAt(state.data) : null;
   return (
-    <div className="report-page" data-state={state.status}>
+    <div className="report-page" data-report={active} data-state={state.status}>
       <aside className="report-sidebar">
         <div className="report-brand">
           <span className="cor-mark" aria-hidden="true">C</span><strong>Cor</strong>

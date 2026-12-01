@@ -11,6 +11,7 @@ import {
   listPendingSubmissions,
 } from './api';
 import ReportHeader from './ReportHeader';
+import { reportCategoryAsset, reportItemAsset } from './reportAssets';
 import { BarTrack, DailyChart, DatePeriod, EmptyReport, Metrics, Panel, RangeControl, type Range } from './ReportCharts';
 import { formatReportInteger, useReportLocale, type ReportLocale } from './reportLocale';
 
@@ -270,9 +271,9 @@ const ATLOS_COPY = {
 } as const;
 
 const DETAIL_COPY = {
-  'zh-CN': { coverage: '覆盖情况', uploads: '上传', reactions: '互动', people: '贡献者', sections: '报表章节', type: '类型', coverageRate: '覆盖率', covered: '已覆盖', public: '公开', rejected: '已拒绝', noContributors: '暂无贡献者', noUploads: '此期间没有上传' },
-  'zh-HK': { coverage: '覆蓋情況', uploads: '上傳', reactions: '互動', people: '貢獻者', sections: '報表章節', type: '類型', coverageRate: '覆蓋率', covered: '已覆蓋', public: '公開', rejected: '已拒絕', noContributors: '暫無貢獻者', noUploads: '此期間沒有上傳' },
-  en: { coverage: 'Coverage', uploads: 'Uploads', reactions: 'Reactions', people: 'Contributors', sections: 'Report sections', type: 'Type', coverageRate: 'Coverage', covered: 'Covered', public: 'public', rejected: 'rejected', noContributors: 'No contributors yet', noUploads: 'No uploads in this period' },
+  'zh-CN': { coverage: '覆盖情况', uploads: '上传', reactions: '互动', people: '贡献者', sections: '报表章节', type: '类型', coverageRate: '覆盖率', covered: '已覆盖', weekdays: '周一至周四', longWeekend: '周五至周日', public: '公开', rejected: '已拒绝', noContributors: '暂无贡献者', noUploads: '此期间没有上传' },
+  'zh-HK': { coverage: '覆蓋情況', uploads: '上傳', reactions: '互動', people: '貢獻者', sections: '報表章節', type: '類型', coverageRate: '覆蓋率', covered: '已覆蓋', weekdays: '週一至週四', longWeekend: '週五至週日', public: '公開', rejected: '已拒絕', noContributors: '暫無貢獻者', noUploads: '此期間沒有上傳' },
+  en: { coverage: 'Coverage', uploads: 'Uploads', reactions: 'Reactions', people: 'Contributors', sections: 'Report sections', type: 'Type', coverageRate: 'Coverage', covered: 'Covered', weekdays: 'Mon–Thu', longWeekend: 'Fri–Sun', public: 'public', rejected: 'rejected', noContributors: 'No contributors yet', noUploads: 'No uploads in this period' },
 };
 
 async function loadImages() {
@@ -298,27 +299,31 @@ function ImageReport({ model }: { model: ReportModel }) {
   const pct = (rate: number) => rate.toLocaleString(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const total = model.report.total;
   const regions = [...model.regions].sort((a, b) => regionOrder(a) - regionOrder(b)).map(region => ({
-    label: displayRegionName(region.key, region.name, locale), metric: region.metric,
+    key: region.key, label: displayRegionName(region.key, region.name, locale), metric: region.metric,
   }));
-  const categories = model.categories.map(category => ({ label: displayCategoryName(category.key, category.name, locale), metric: category.metric }));
+  const categories = model.categories.map(category => ({ key: category.key, label: displayCategoryName(category.key, category.name, locale), metric: category.metric, icon: reportCategoryAsset(category.key) }));
   return <>
     <Metrics label={copy.coreMetrics} items={[[copy.uploads, model.uploadCount], [copy.collectionCoverage, pct(model.coverageRate)], [copy.coreCoverage, pct(model.coreCoverageRate)]]} />
     <nav className="report-sections" aria-label={labels.sections}>
-      <a href="#uploads">{labels.uploads}</a><a href="#coverage">{labels.coverage}</a><a href="#reactions">{labels.reactions}</a><a href="#contributors">{labels.people}</a>
+      <a href="#coverage">{labels.coverage}</a><a href="#uploads">{labels.uploads}</a><a href="#reactions">{labels.reactions}</a><a href="#contributors">{labels.people}</a>
     </nav>
-    <UploadTrend items={model.dailyUploads} />
-    <div className="report-pair" id="coverage">
+    <div className="report-pair report-overview" id="coverage">
       <Panel title={copy.regionCoverage}>
-        <CoverageRows rows={[...regions, { label: copy.totalCollection, metric: total }]} />
+        <CoverageRows rows={[...regions, { key: 'all', label: copy.totalCollection, metric: total }]} />
       </Panel>
-      <Panel title={copy.categoryCoverage}><CoverageRows rows={categories} /></Panel>
-    </div>
-    <div className="report-pair">
       <Panel title={copy.imagePointTotal}>
         <QuantityRows rows={[[copy.imageTotal, model.imageCount], [copy.pointTotal, total.totalPoints]]} />
-        <p className="report-ratio">{(total.totalPoints ? model.imageCount / total.totalPoints : 0).toLocaleString(locale, { maximumFractionDigits: 2 })} {copy.imagesPerPoint}</p>
+        <p className="report-ratio"><strong>{total.totalPoints ? (model.imageCount / total.totalPoints).toLocaleString(locale, { maximumFractionDigits: 2 }) : '—'}</strong>{copy.imagesPerPoint}</p>
       </Panel>
-      <Panel title={copy.typeImageTotal}><QuantityRows rows={model.uploadTypes.map(item => [displayTypeName(item.key, item.name, locale), item.count])} /></Panel>
+    </div>
+    <UploadTrend items={model.dailyUploads} />
+    <div className="report-pair report-breakdown">
+      <Panel title={copy.typeImageTotal}>
+        <QuantityRows rows={model.uploadTypes.map(item => [
+          displayTypeName(item.key, item.name, locale), item.count, reportItemAsset(item.key === 'archives' ? 'exbook' : item.key),
+        ])} />
+      </Panel>
+      <Panel title={copy.categoryCoverage}><CoverageRows rows={categories} /></Panel>
     </div>
     <TypeCoverage title={copy.coreTypeCoverage} rows={model.coreTypes} showRatio />
     {model.otherTypes.length > 0 && <TypeCoverage title={copy.otherCoverage} rows={model.otherTypes} />}
@@ -329,29 +334,34 @@ function ImageReport({ model }: { model: ReportModel }) {
 
 function regionOrder(region: ReportModel['regions'][number]): number {
   const identity = `${region.key} ${region.name}`.toLowerCase();
-  if (identity.includes('武陵') || identity.includes('wuling')) return 0;
-  if (identity.includes('谷地') || identity.includes('valley')) return 1;
+  if (region.key.toUpperCase() === 'WL' || identity.includes('武陵') || identity.includes('wuling')) return 0;
+  if (region.key.toUpperCase() === 'VL' || identity.includes('谷地') || identity.includes('valley')) return 1;
   return 2;
 }
 
-function CoverageRows({ rows }: { rows: { label: string; metric: ImageCoverageMetric }[] }) {
+function CoverageRows({ rows }: { rows: { key: string; label: string; metric: ImageCoverageMetric; icon?: string }[] }) {
   const { locale } = useReportLocale();
   const copy = DETAIL_COPY[locale];
   if (!rows.some(row => row.metric.totalPoints)) return <EmptyReport />;
-  return <ul className="report-shares">{rows.map(({ label, metric }) => (
-    <li key={label}>
-      <span>{label}</span><small>{copy.covered} {formatReportInteger(metric.coveredPoints, locale)} / {formatReportInteger(metric.totalPoints, locale)}</small>
+  return <ul className="report-coverage-bars">{rows.map(({ key, label, metric, icon }) => (
+    <li key={key} data-region={key.toLowerCase()}>
+      <div className="report-coverage-name">{icon && <img src={icon} alt="" loading="lazy" />}{label}</div>
       <strong>{metric.coverageRate.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 })}</strong>
       <BarTrack percent={metric.coverageRate * 100} />
+      <small>{copy.covered} {formatReportInteger(metric.coveredPoints, locale)} / {formatReportInteger(metric.totalPoints, locale)}</small>
     </li>
   ))}</ul>;
 }
 
-function QuantityRows({ rows }: { rows: [string, number][] }) {
+function QuantityRows({ rows }: { rows: [string, number, string?][] }) {
   const { locale } = useReportLocale();
   const maximum = Math.max(...rows.map(([, value]) => value), 1);
-  return <ul className="report-quantities">{rows.map(([label, value]) => (
-    <li key={label}><span>{label}</span><BarTrack percent={value / maximum * 100} /><strong>{formatReportInteger(value, locale)}</strong></li>
+  return <ul className="report-quantities">{rows.map(([label, value, icon]) => (
+    <li key={label}>
+      <span>{icon && <img src={icon} alt="" loading="lazy" />}{label}</span>
+      <BarTrack percent={value / maximum * 100} />
+      <strong>{formatReportInteger(value, locale)}</strong>
+    </li>
   ))}</ul>;
 }
 
@@ -365,7 +375,7 @@ function TypeCoverage({ title, rows, showRatio = false }: { title: string; rows:
       <thead><tr><th>{labels.type}</th><th>{copy.imageTotal}</th><th>{copy.pointTotal}</th><th>{labels.coverageRate}</th>{showRatio && <th>{copy.imagePointRatio}</th>}</tr></thead>
       <tbody>{rows.map(({ key, name, metric }) => <tr key={key}>
         <th scope="row">{displayTypeName(key, name, locale)}</th><td>{formatReportInteger(metric.imageCount, locale)}</td>
-        <td>{formatReportInteger(metric.totalPoints, locale)}</td><td>{percent(metric.coverageRate)}</td>
+        <td>{formatReportInteger(metric.totalPoints, locale)}</td><td><div className="report-table-bar"><BarTrack percent={metric.coverageRate * 100} /><strong>{percent(metric.coverageRate)}</strong></div></td>
         {showRatio && <td>{percent(metric.totalPoints ? metric.imageCount / metric.totalPoints : 0)}</td>}
       </tr>)}</tbody>
     </table>
@@ -391,8 +401,13 @@ function UploadTrend({ items }: { items: ReportModel['dailyUploads'] }) {
       <label className="report-checkbox"><input type="checkbox" checked={showRejected} onChange={event => setShowRejected(event.target.checked)} />{copy.showRejected}</label>
     </div>
     {total === 0 ? <EmptyReport>{labels.noUploads}</EmptyReport> : <DailyChart label={copy.dailyUploads}
-      legend={showRejected ? [labels.public, labels.rejected] : undefined} barClassName="report-daily-bar" items={visible.map(item => ({
-      date: item.date, count: item.count, secondary: showRejected ? item.rejectedCount : undefined,
+      legend={[
+        { label: labels.weekdays, color: 'var(--chart-ink)' },
+        { label: labels.longWeekend, color: 'var(--chart-orange)' },
+        ...(showRejected ? [{ label: labels.rejected, color: 'var(--chart-red)' }] : []),
+      ]} barClassName="report-daily-bar" items={visible.map(item => ({
+      date: item.date, count: item.count,
+      highlight: [0, 5, 6].includes(new Date(item.date + 'T00:00:00Z').getUTCDay()), secondary: showRejected ? item.rejectedCount : undefined,
       description: `${labels.public} ${formatReportInteger(item.count, locale)}${copy.imageUnit}${copy.separator}${labels.rejected} ${formatReportInteger(item.rejectedCount, locale)}${copy.imageUnit}`,
     }))} />}
   </Panel>;
@@ -409,7 +424,7 @@ function Reactions({ report }: { report: UgcLikeReport }) {
       [copy.validLikes, report.totalLikes ?? 0], [copy.likedUgc, report.likedSubmissions ?? 0], [copy.users, report.uniqueReactors ?? 0], [copy.commentDislikes, report.commentDislikes ?? 0],
     ]} />
     <Panel title={copy.dailyLikes} controls={<span className="report-note">{copy.daysTotal} · {formatReportInteger(days.reduce((sum, day) => sum + day.imageLikes + day.commentLikes, 0), locale)}</span>}>
-      {report.daily.length === 0 ? <EmptyReport /> : <DailyChart label={copy.likeChart} legend={[copy.imageLikes, copy.commentLikes]} items={days.map(day => ({
+      {report.daily.length === 0 ? <EmptyReport /> : <DailyChart label={copy.likeChart} legend={[{ label: copy.imageLikes, color: 'var(--chart-orange)' }, { label: copy.commentLikes, color: 'var(--chart-gold)' }]} items={days.map(day => ({
         date: day.date, count: day.imageLikes, secondary: day.commentLikes,
         description: `${copy.imageLikes} ${formatReportInteger(day.imageLikes, locale)}${copy.separator}${copy.commentLikes} ${formatReportInteger(day.commentLikes, locale)}`,
       }))} />}
@@ -472,13 +487,16 @@ function Contributors({ contributors }: { contributors: ContributorStats[] }) {
 function ContributorTable({ rows, onExpand }: { rows: ContributorStats[]; onExpand?: () => void }) {
   const { locale } = useReportLocale();
   const copy = ATLOS_COPY[locale];
+  const maximum = rows.reduce((highest, row) => Math.max(highest, row.totalCount), 1);
   return <div className="report-table-scroll"><table className="report-table report-contributor-table">
     <thead><tr><th>{copy.rank}</th><th>{copy.username}</th><th>OEM ID</th><th>Karma</th><th>{copy.images}</th><th>{copy.comments}</th><th>{copy.receivedLikes}</th><th>{copy.contributions}</th></tr></thead>
     <tbody>{rows.map((row, index) => <tr key={row.userId} onClick={onExpand}>
       <td>{index + 1}</td><th scope="row">{onExpand ? <button type="button" className="report-table-action" onClick={event => { event.stopPropagation(); onExpand(); }}>{contributorUsername(row, locale)}</button> : contributorUsername(row, locale)}</th>
       <td>{contributorOemId(row, locale)}</td><td>{row.karma === null ? '—' : formatReportInteger(row.karma, locale)}</td>
       <td>{formatReportInteger(row.imageCount, locale)}</td><td>{formatReportInteger(row.commentCount, locale)}</td>
-      <td>{formatReportInteger(row.likeCount, locale)}</td><td>{formatReportInteger(row.totalCount, locale)}</td>
+      <td>{formatReportInteger(row.likeCount, locale)}</td><td><div className="report-table-bar">
+        <BarTrack percent={row.totalCount / maximum * 100} /><strong>{formatReportInteger(row.totalCount, locale)}</strong>
+      </div></td>
     </tr>)}</tbody>
   </table></div>;
 }

@@ -14,7 +14,7 @@ const registrations: UserRegistrationReport = {
   firstRegistrationDate: '2026-04-01',
   lastRegistrationDate: '2026-05-31',
   daily: [{ date: '2026-04-01', count: 11 }, { date: '2026-05-31', count: 5 }],
-  sources: [{ source: 'github', count: 16 }],
+  sources: [{ source: 'github', count: 9 }, { source: 'google', count: 3 }],
 };
 const translations: TranslationReport = {
   generatedAt,
@@ -24,11 +24,11 @@ const translations: TranslationReport = {
   firstTranslationDate: '2026-05-31',
   lastTranslationDate: '2026-05-31',
   daily: [{ date: '2026-05-31', count: 12 }],
-  sources: [{ language: 'en', count: 12 }],
-  targets: [{ language: 'ja', count: 9 }, { language: 'ko', count: 3 }],
+  sources: [{ language: 'en', count: 9 }, { language: 'ko', count: 3 }],
+  targets: [{ language: 'ja', count: 9 }, { language: 'en', count: 3 }],
   flows: [
     { sourceLanguage: 'en', targetLanguage: 'ja', count: 9 },
-    { sourceLanguage: 'en', targetLanguage: 'ko', count: 3 },
+    { sourceLanguage: 'ko', targetLanguage: 'en', count: 3 },
   ],
 };
 
@@ -95,6 +95,11 @@ it('shows registrations, preserves the selected language in report links, and fi
     expect.arrayContaining(['/report?lang=en', '/report/users?lang=en', '/report/translations?lang=en']),
   );
 
+  expect(host.querySelector('.report-donut strong')?.textContent).toBe('16');
+  const github = host.querySelector('.report-distribution-legend li');
+  expect(github?.querySelector('span')?.textContent).toBe('GitHub');
+  expect(github?.querySelector('strong')?.textContent).toBe('9');
+  expect(github?.querySelector('small')?.textContent).toBe('75%');
   expect(host.querySelector('main')?.textContent).toMatch(/Range total\s*16/);
   await clickButton('30 days');
   expect(host.querySelector('main')?.textContent).toMatch(/Range total\s*5/);
@@ -115,6 +120,11 @@ it('opens translations in the saved language and recovers from a failed report r
   await clickButton('Retry');
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(host.querySelector('main')?.textContent).toMatch(/Glossary matches\s*4/);
+  const languageLegends = [...host.querySelectorAll('.report-distribution-legend')];
+  expect(languageLegends).toHaveLength(2);
+  const english = languageLegends.map(legend => [...legend.querySelectorAll('li')].find(row => row.textContent?.includes('English')));
+  expect(english.map(row => row?.querySelector('small')?.textContent)).toEqual(['75%', '25%']);
+  expect(english[0]?.querySelector('i')?.style.backgroundColor).toBe(english[1]?.querySelector('i')?.style.backgroundColor);
   const flow = [...host.querySelectorAll('li')].find(item => item.textContent?.includes('English · en → Japanese · ja'));
   expect(flow?.textContent).toContain('75%');
   expectReportReads('translations', 2);

@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { getTranslationReport, type TranslationReport } from './api';
 import ReportHeader from './ReportHeader';
-import { CountTrend, DatePeriod, Metrics, SharePanel, fillDailyCounts } from './ReportCharts';
-import { useReportLocale, type ReportLocale } from './reportLocale';
+import { BarTrack, chartColors, EmptyReport, Panel, CountTrend, DatePeriod, Metrics, SharePanel, fillDailyCounts } from './ReportCharts';
+import { formatReportInteger, useReportLocale, type ReportLocale } from './reportLocale';
 
 const TRANSLATION_COPY = {
   'zh-CN': {
@@ -80,8 +80,11 @@ function TranslationReportContent({ report }: { report: TranslationReport }) {
   const { locale } = useReportLocale();
   const copy = TRANSLATION_COPY[locale];
   const daily = useMemo(() => fillDailyCounts(report.daily), [report.daily]);
+  const languages = [...new Set([...report.sources, ...report.targets].map(row => row.language))];
+  const colors = new Map(languages.map((language, index) => [language, chartColors[index % chartColors.length]]));
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   const languageRows = (rows: TranslationReport['sources']) => rows.map(item => ({
-    key: item.language, label: languageLabel(item.language, locale), count: item.count,
+    key: item.language, label: languageLabel(item.language, locale), count: item.count, color: colors.get(item.language)!,
   }));
   return <>
     <DatePeriod first={report.firstTranslationDate} last={report.lastTranslationDate} empty={copy.noPeriod} />
@@ -91,14 +94,21 @@ function TranslationReportContent({ report }: { report: TranslationReport }) {
     ]} />
     <CountTrend items={daily} title={copy.daily} unit={copy.recordUnit} empty={copy.noDaily} />
     <div className="report-pair">
-      <SharePanel title={copy.sourceShare} items={languageRows(report.sources)} total={report.totalTranslations} empty={copy.noShare} />
-      <SharePanel title={copy.targetShare} items={languageRows(report.targets)} total={report.totalTranslations} empty={copy.noShare} />
+      <SharePanel title={copy.sourceShare} centerLabel={copy.records} items={languageRows(report.sources)} total={report.totalTranslations} empty={copy.noShare} />
+      <SharePanel title={copy.targetShare} centerLabel={copy.records} items={languageRows(report.targets)} total={report.totalTranslations} empty={copy.noShare} />
     </div>
-    <SharePanel title={copy.flowShare + ' (' + report.flows.length.toLocaleString(locale) + ')'} total={report.totalTranslations} empty={copy.noFlows}
-      items={report.flows.map(item => ({
-        key: item.sourceLanguage + ':' + item.targetLanguage,
-        label: languageLabel(item.sourceLanguage, locale) + ' → ' + languageLabel(item.targetLanguage, locale), count: item.count,
-      }))} />
+    <Panel title={copy.flowShare} controls={<strong>{formatReportInteger(report.flows.length, locale)}</strong>}>
+      {report.totalTranslations > 0 && report.flows.length > 0 ? <ul className="report-flows">
+        {report.flows.map(item => {
+          const share = item.count / report.totalTranslations;
+          return <li key={item.sourceLanguage + ':' + item.targetLanguage}>
+            <span>{languageLabel(item.sourceLanguage, locale)} → {languageLabel(item.targetLanguage, locale)}</span>
+            <strong>{formatReportInteger(item.count, locale)}</strong><small>{percent.format(share)}</small>
+            <BarTrack percent={share * 100} />
+          </li>;
+        })}
+      </ul> : <EmptyReport>{copy.noFlows}</EmptyReport>}
+    </Panel>
   </>;
 }
 
