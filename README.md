@@ -71,6 +71,12 @@ The snapshot's review status still determines public visibility after restoratio
 Clear flags acts on the submission. Retained reports covers both comments and images across all dates, in
 100-row pages; actions reset the list to its first page.
 
+Open Activity, Report history or Versions in the inspector to page through retained
+records. A review correction binds the selected snapshot's decision and review
+version. Editing a comment or image caption, or reusing a historical snapshot,
+appends a revision against the displayed frontier. After a conflict or an
+uncertain write, the inspector reloads the records for inspection.
+
 Bulk actions are independent requests. The UI waits for every outcome, refreshes
 once and reports committed, unchanged, conflicted and failed requests. A conflict
 requires inspecting the refreshed row and clicking again. A validation error is

@@ -1,0 +1,121 @@
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type {} from 'vitest/jsdom';
+import { DATA_API_BASE, type TranslationReport, type UserRegistrationReport } from './api';
+import { ReportLocaleProvider } from './reportLocale';
+import TranslationReportPage from './TranslationReportPage';
+import UserReportPage from './UserReportPage';
+
+const generatedAt = '2026-05-31T12:00:00Z';
+const registrations: UserRegistrationReport = {
+  generatedAt,
+  totalUsers: 16,
+  firstRegistrationDate: '2026-04-01',
+  lastRegistrationDate: '2026-05-31',
+  daily: [{ date: '2026-04-01', count: 11 }, { date: '2026-05-31', count: 5 }],
+  sources: [{ source: 'github', count: 16 }],
+};
+const translations: TranslationReport = {
+  generatedAt,
+  totalTranslations: 12,
+  sourceTexts: 9,
+  glossaryTranslations: 4,
+  firstTranslationDate: '2026-05-31',
+  lastTranslationDate: '2026-05-31',
+  daily: [{ date: '2026-05-31', count: 12 }],
+  sources: [{ language: 'en', count: 12 }],
+  targets: [{ language: 'ja', count: 9 }, { language: 'ko', count: 3 }],
+  flows: [
+    { sourceLanguage: 'en', targetLanguage: 'ja', count: 9 },
+    { sourceLanguage: 'en', targetLanguage: 'ko', count: 3 },
+  ],
+};
+
+let host: HTMLDivElement;
+let root: Root;
+const transport = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('localStorage', jsdom.window.localStorage);
+  vi.stubGlobal('fetch', transport.mockReset());
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(generatedAt));
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/');
+  document.documentElement.removeAttribute('lang');
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function mount(path: string, page: ReactElement) {
+  window.history.replaceState(null, '', path);
+  await act(async () => root.render(<ReportLocaleProvider>{page}</ReportLocaleProvider>));
+}
+
+async function clickButton(label: string) {
+  const button = [...host.querySelectorAll('button')].find((item) => item.textContent?.trim() === label);
+  expect(button, label).toBeDefined();
+  await act(async () => button!.click());
+}
+
+function expectReportReads(report: string, count: number) {
+  expect(transport).toHaveBeenCalledTimes(count);
+  for (const [url, init] of transport.mock.calls) {
+    expect(url).toBe(`${DATA_API_BASE}/admin/v1/reports/${report}`);
+    expect(init?.method ?? 'GET').toBe('GET');
+    expect(init?.credentials).toBe('include');
+  }
+}
+
+it('shows registrations, preserves the selected language in report links, and filters the trend', async () => {
+  transport.mockResolvedValueOnce(Response.json(registrations));
+  await mount('/report/users?lang=zh-CN', <UserReportPage />);
+  const language = host.querySelector<HTMLSelectElement>('select[aria-label="选择语言"]')!;
+  await act(async () => {
+    language.value = 'en';
+    language.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  expect(host.querySelector('h1')?.textContent).toBe('User Registration Report');
+  expect(window.location.search).toBe('?lang=en');
+  expect(window.localStorage.getItem('oem-report-locale')).toBe('en');
+  const nav = host.querySelector('nav')!;
+  expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Users');
+  expect([...nav.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual(
+    expect.arrayContaining(['/report?lang=en', '/report/users?lang=en', '/report/translations?lang=en']),
+  );
+
+  expect(host.querySelector('main')?.textContent).toMatch(/Range total\s*16/);
+  await clickButton('30 days');
+  expect(host.querySelector('main')?.textContent).toMatch(/Range total\s*5/);
+  expectReportReads('registrations', 1);
+});
+
+it('opens translations in the saved language and recovers from a failed report read on retry', async () => {
+  window.localStorage.setItem('oem-report-locale', 'en');
+  transport
+    .mockResolvedValueOnce(Response.json({ message: 'Translation service offline' }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json(translations));
+  await mount('/report/translations', <TranslationReportPage />);
+  expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe('Translations');
+  expect(window.location.search).toBe('?lang=en');
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Translation service offline');
+  expectReportReads('translations', 1);
+
+  await clickButton('Retry');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector('main')?.textContent).toMatch(/Glossary matches\s*4/);
+  const flow = [...host.querySelectorAll('li')].find(item => item.textContent?.includes('English · en → Japanese · ja'));
+  expect(flow?.textContent).toContain('75%');
+  expectReportReads('translations', 2);
+});

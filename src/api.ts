@@ -19,6 +19,7 @@ export type ReviewStatus = 'pending_openai' | 'pending_audit' | 'approved' | 're
 export type ManagementSnapshot = {
   snapshotId: string;
   revision: number;
+  reviewVersion?: number;
   content: string | null;
   filePath: string | null;
   mimeType: string | null;
@@ -26,6 +27,43 @@ export type ManagementSnapshot = {
   reviewStatus: ReviewStatus;
   createdAt: string;
 };
+export type HistoricalSnapshot = ManagementSnapshot & {
+  reviewVersion: number;
+  creatorUserId: string;
+  creationSource: 'user' | 'admin';
+  baselineSnapshotId: string | null;
+  sourceSnapshotId: string | null;
+  note: string | null;
+};
+
+export type HistoryEvent = {
+  id: string;
+  object: 'submission' | 'snapshot' | 'report';
+  action: 'created' | 'reviewed' | 'deleted' | 'restored' | 'activated' | 'withdrawn' | 'cleared';
+  actorUserId: string | null;
+  snapshotId: string | null;
+  reporterUserId: string | null;
+  fromStatus: string | null;
+  toStatus: string | null;
+  deletedAt: string | null;
+  deletedBy: string | null;
+  operationId: string | null;
+  note: string | null;
+  createdAt: string;
+};
+
+type ReviewCorrection = {
+  decision: 'approved' | 'rejected';
+  expectedReviewStatus: ReviewStatus;
+  expectedReviewVersion: number;
+  note?: string;
+};
+
+type RevisionInput = { expectedSnapshotId: string; note?: string } & (
+  | { content: string; sourceSnapshotId?: never }
+  | { sourceSnapshotId: string; content?: never }
+);
+
 export type ModerationAction =
   | { action: 'approve' | 'reject' | 'send_to_manual'; snapshotId: string; expectedReviewStatus: 'pending_openai' | 'pending_audit'; note?: string }
   | { action: 'disable'; snapshotId: string; expectedLifecycleVersion: number }
@@ -423,6 +461,69 @@ export async function performModerationAction(
   });
   if (!response.ok) throw await toApiError(response);
   return await response.json();
+}
+
+function submissionUrl(id: string): string {
+  return `${DATA_API_BASE}/moderation/v1/submissions/${encodeURIComponent(id)}`;
+}
+
+async function readManagementResponse<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { ...init, credentials: 'include' });
+  if (!response.ok) throw await toApiError(response);
+  return await response.json();
+}
+
+export function listSubmissionHistory(id: string, cursor?: string | null, reportsOnly = false) {
+  const path = reportsOnly ? 'reports/history' : 'history';
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : '';
+  return readManagementResponse<{ items: HistoryEvent[]; nextCursor: string | null }>(
+    `${submissionUrl(id)}/${path}${query}`,
+  );
+}
+
+export function listSubmissionSnapshots(id: string, beforeRevision?: number | null) {
+  const query = beforeRevision == null ? '' : `?beforeRevision=${beforeRevision}`;
+  return readManagementResponse<{ items: HistoricalSnapshot[]; nextBeforeRevision: number | null }>(
+    `${submissionUrl(id)}/snapshots${query}`,
+  );
+}
+
+function snapshotUrl(id: string, snapshotId: string): string {
+  return `${submissionUrl(id)}/snapshots/${encodeURIComponent(snapshotId)}`;
+}
+
+export function getHistoricalImageUrl(id: string, snapshotId: string): string {
+  return `${snapshotUrl(id, snapshotId)}/file`;
+}
+
+export function correctSubmissionReview(id: string, snapshotId: string, input: ReviewCorrection) {
+  return readManagementResponse<{ ok: true; outcome: 'committed' | 'no_op' }>(
+    `${snapshotUrl(id, snapshotId)}/review`,
+    {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function appendSubmissionRevision(id: string, input: RevisionInput) {
+  return readManagementResponse<{
+    ok: true;
+    outcome: 'appended' | 'unchanged';
+    submission: {
+      id: string;
+      markerId: string;
+      parentId: string | null;
+      depth: number;
+      snapshotId: string;
+      status: ModerationStatus;
+    };
+  }>(`${submissionUrl(id)}/revisions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
 }
 
 export async function archiveTestImages(): Promise<{

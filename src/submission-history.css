@@ -1,0 +1,93 @@
+.submission-history {
+  min-width: 0;
+  display: grid;
+  gap: .65rem;
+  padding-block: .9rem .25rem;
+  border-top: 1px solid #dedee5;
+  color: #272832;
+  font-size: .82rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.submission-history h3 { margin: 0; font-size: .9rem; }
+.submission-history p { margin: .35rem 0; }
+.submission-history a { color: #4947a0; }
+.submission-history small, .submission-history time { color: #595b6b; }
+
+.submission-history .sh-controls,
+.submission-history .sh-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem .5rem;
+}
+
+.submission-history button,
+.submission-history select,
+.submission-history input,
+.submission-history textarea {
+  min-height: 30px;
+  border: 1px solid #d8d9df;
+  border-radius: 5px;
+  color: inherit;
+  background: #fff;
+  font: inherit;
+  padding: .3rem .55rem;
+}
+
+.submission-history button:not(:disabled):hover { background: #f3f3f7; border-color: #b6b6c3; }
+.submission-history button[aria-expanded="true"] { background: #efeffa; border-color: #c4c3e2; }
+.submission-history :focus-visible { outline: 2px solid #5854b6; outline-offset: 2px; }
+.submission-history [role="alert"] { color: #963737; }
+.submission-history .sh-line { justify-content: space-between; }
+
+.submission-history .sh-list {
+  display: grid;
+  gap: .4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.submission-history .sh-list > li {
+  min-width: 0;
+  border-bottom: 1px solid #e6e6ec;
+  padding: .4rem 0;
+}
+
+.submission-history .sh-version {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .2rem .75rem;
+  text-align: left;
+}
+
+.submission-history .sh-version span,
+.submission-history .sh-line time { font-size: .75rem; }
+.submission-history .sh-details { display: grid; gap: .5rem; padding: .6rem .15rem; }
+.submission-history .sh-content { white-space: pre-wrap; }
+.submission-history .sh-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .15rem .65rem;
+  margin: .25rem 0;
+  font-size: .76rem;
+}
+
+.submission-history dt { color: #595b6b; }
+.submission-history dd { margin: 0; white-space: pre-wrap; }
+.submission-history .sh-editor {
+  display: grid;
+  gap: .5rem;
+  padding: .65rem;
+  border: 1px solid #dcdce6;
+  border-radius: 6px;
+  background: #f8f8fb;
+}
+.submission-history label { display: grid; gap: .2rem; font-size: .78rem; }
+.submission-history textarea, .submission-history input, .submission-history select { width: 100%; min-width: 0; }
+.submission-history button[type="submit"]:not(:disabled) { color: #fff; background: #504daa; border-color: #504daa; }
