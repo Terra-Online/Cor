@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   MODERATION_DATE_FETCH_LIMIT,
   MODERATION_STATUSES,
@@ -91,7 +91,20 @@ const DATE_RANGE_PRESETS: { value: DateRangePreset; label: string }[] = [
   { value: 'custom', label: 'Custom' },
 ];
 
+const COMPACT_REVIEW_LAYOUT = '(max-width: 760px)';
+
+function observeReviewLayout(onChange: () => void) {
+  const query = window.matchMedia?.(COMPACT_REVIEW_LAYOUT);
+  query?.addEventListener('change', onChange);
+  return () => query?.removeEventListener('change', onChange);
+}
+
+function isDesktopReviewLayout() {
+  return window.matchMedia?.(COMPACT_REVIEW_LAYOUT).matches === false;
+}
+
 export default function App() {
+  const desktopInspector = useSyncExternalStore(observeReviewLayout, isDesktopReviewLayout);
   const [access, setAccess] = useState<AccessState>({ status: 'loading' });
   const [reportMode, setReportMode] = useState(false);
   const [reportOffset, setReportOffset] = useState(0);
@@ -105,7 +118,7 @@ export default function App() {
   const [mobileInspector, setMobileInspector] = useState(Boolean(submissionId));
   const requestSequence = useRef(0);
   const [signInBusy, setSignInBusy] = useState(false);
-  const [imagePreview, setImagePreview] = useState<{ path: string; url: string } | null>(null);
+  const [imagePreview, setImagePreview] = useState<{ path: string; url: string; dimensions?: string } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ModerationStatus | 'all'>('all');
   const [kindFilter, setKindFilter] = useState<PendingSubmission['kind'] | 'all'>('all');
@@ -388,6 +401,7 @@ export default function App() {
   }, [access.status, activeView, selectedDuplicateMarkerId]);
 
   const frontierImagePath = selected?.kind === 'image' ? selected.frontier.filePath : null;
+  const frontierPreview = imagePreview?.path === frontierImagePath ? imagePreview : null;
   useEffect(() => {
     setImagePreview(null);
     setImageError(null);
@@ -692,10 +706,16 @@ export default function App() {
                   <h3><ReviewIcon name={selected.kind} />{frontierIsPublic ? 'Currently public' : `Frontier ${selected.kind}`}</h3>
                   {selected.kind === 'image' ? (
                     <div className="image-frame">
-                      {imagePreview && imagePreview.path === frontierImagePath ? (
-                        <img src={imagePreview.url} alt={selected.frontier.content || selected.poiType} />
+                      {frontierPreview ? (
+                        <img key={frontierPreview.url} src={frontierPreview.url} alt={selected.frontier.content || selected.poiType}
+                          onLoad={event => {
+                            const { naturalWidth, naturalHeight } = event.currentTarget;
+                            if (!naturalWidth || !naturalHeight) return;
+                            setImagePreview(current => current?.url === frontierPreview.url
+                              ? { ...current, dimensions: `${naturalWidth} × ${naturalHeight} px` } : current);
+                          }} />
                       ) : (
-                        <div className="image-placeholder">{imageError ?? 'Loading image...'}</div>
+                        <div className="image-placeholder">{imageError ?? (frontierImagePath ? 'Loading image...' : 'Image unavailable.')}</div>
                       )}
                     </div>
                   ) : (
@@ -714,14 +734,14 @@ export default function App() {
                   </> : <p>Hidden: no currently public version.</p>}
                 </section>}
               </div>
-              <SubmissionReports item={selected} revision={requestSequence.current} />
+              <SubmissionReports item={selected} revision={requestSequence.current} defaultOpen={desktopInspector} />
               {inspectedActions.length > 0 && <section className="action-section" aria-label="Submission actions">
                 <h3>Submission actions</h3>
                 <ModerationActions key={JSON.stringify([selected.id, selected.frontier.snapshotId, selected.frontier.reviewStatus, selected.lifecycleVersion, selected.flagCount])}
                   actions={inspectedActions} busy={loading || Boolean(busyAction)}
                   onAction={(action, note) => action === 'ai' ? sendSelectedToAi([selected]) : decide(selected, action, note)} />
               </section>}
-              <details className="submission-properties">
+              <details className="submission-properties" open={desktopInspector}>
                 <summary>Properties</summary>
                 <div className="meta-grid">
                   <div><span>Point hash</span><strong>{selected.poiHash}</strong></div>
@@ -731,6 +751,7 @@ export default function App() {
                     <>
                       <div><span>MIME</span><strong>{selected.frontier.mimeType || '-'}</strong></div>
                       <div><span>Size</span><strong>{formatBytes(selected.frontier.sizeBytes)}</strong></div>
+                      <div><span>Pixel dimensions</span><strong>{frontierPreview?.dimensions ?? '—'}</strong></div>
                     </>
                   )}
                   <div><span>Submission ID</span><strong>{selected.id}</strong></div>
@@ -739,13 +760,14 @@ export default function App() {
                     <>
                       <div><span>Parent</span><strong>{selected.parentId || '-'}</strong></div>
                       <div><span>Depth</span><strong>{selected.commentDepth}</strong></div>
+                      <div><span>Comment length</span><strong>{selected.frontier.content?.length ?? 0} chars</strong></div>
                     </>
                   )}
                   <div><span>Created</span><strong>{formatAuditTime(selected.createdAt)}</strong></div>
                   <div><span>Updated</span><strong>{formatAuditTime(selected.updatedAt)}</strong></div>
                 </div>
               </details>
-              <SubmissionHistory item={selected} onRefresh={refreshInspector} />
+              <SubmissionHistory item={selected} onRefresh={refreshInspector} defaultOpen={desktopInspector} />
             </>
           ) : (
             <div className="empty">Select an item.</div>

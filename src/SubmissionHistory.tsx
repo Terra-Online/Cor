@@ -6,7 +6,7 @@ import {
 } from './api';
 import './submission-history.css';
 
-type Props = { item: PendingSubmission; onRefresh: (outcome?: string) => Promise<void> };
+type Props = { item: PendingSubmission; onRefresh: (outcome?: string) => Promise<void>; defaultOpen?: boolean };
 type Panel = 'events' | 'versions';
 type Decision = 'approved' | 'rejected';
 type Write = (operation: () => Promise<string>, revision: boolean) => void;
@@ -112,9 +112,11 @@ function EventHistory({ id, reports }: { id: string; reports: boolean }) {
   </>;
 }
 
-export function SubmissionReports({ item, revision }: { item: PendingSubmission; revision: number }) {
-  const [open, setOpen] = useState(false);
-  return <details className="submission-history submission-reports" onToggle={event => setOpen(event.currentTarget.open)}>
+export function SubmissionReports({ item, revision, defaultOpen = false }: {
+  item: PendingSubmission; revision: number; defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return <details className="submission-history submission-reports" open={defaultOpen} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Flag history <small>{item.flagCount} active</small></summary>
     {open && <EventHistory key={revision} id={item.id} reports />}
   </details>;
@@ -230,7 +232,7 @@ function Versions({ item, write }: { item: PendingSubmission; write: Write }) {
   </>;
 }
 
-function Inspector({ item, onRefresh }: Props) {
+function Inspector({ item, onRefresh, defaultOpen = false }: Props) {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -287,7 +289,7 @@ function Inspector({ item, onRefresh }: Props) {
   // Invalidate inspected data when external queue actions change this submission.
   const versionKey = JSON.stringify([generation, item.frontier.snapshotId, item.frontier.reviewStatus, item.frontier.reviewVersion,
     item.latestReviewAudit?.id, item.lifecycleVersion, item.updatedAt, item.flagCount]);
-  return <details className="submission-history" lang="en" aria-label="Submission history">
+  return <details className="submission-history" open={defaultOpen} lang="en" aria-label="Submission history">
     <summary>Submission history</summary>
     <div className="sh-controls" role="group" aria-label="History views">
       {(Object.keys(panels) as Panel[]).map(key =>

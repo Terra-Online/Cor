@@ -85,6 +85,7 @@ beforeEach(() => {
       const url = new URL(input, 'http://localhost');
       if (url.pathname === '/api/uploads/v1/file/images/A.webp') return Response.json({ message: 'Image file was not found.' }, { status: 404 });
       if (url.pathname.endsWith('/session')) return Response.json({ user: { uid: 'admin', role: 'a' } });
+      if (url.pathname.endsWith('/reports/history')) return Response.json({ items: [], nextCursor: null });
       if (init?.method === 'PATCH' || (init?.method === 'POST' && url.pathname.endsWith('/restore'))) {
         const body = JSON.parse(String(init.body));
         requests.push({ url, body });
@@ -110,6 +111,15 @@ async function mount() {
   await act(async () => root.render(<App />));
   await flush();
 }
+it('opens all inspector disclosures by default on desktop and shows the stored comment length', async () => {
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  await mount();
+  const sections = [...host.querySelectorAll<HTMLDetailsElement>('.inspector > details')];
+  expect(sections).toHaveLength(3);
+  expect(sections.every(section => section.open)).toBe(true);
+  expect(host.querySelector('.submission-properties')?.textContent).toContain('Comment length13 chars');
+});
+
 it('clears reports on public A while review captures the displayed frontier B and phase', async () => {
   await mount();
   expect(host.textContent).toContain('Public text');
@@ -257,7 +267,20 @@ it('captures disable on B separately from review and shows both image versions',
     },
   ];
   await mount();
-  expect(host.querySelectorAll('.inspector img')).toHaveLength(2);
+  const images = host.querySelectorAll<HTMLImageElement>('.inspector img');
+  expect(images).toHaveLength(2);
+  expect(host.querySelector('.submission-properties')?.hasAttribute('open')).toBe(false);
+  const properties = () => host.querySelector('.submission-properties')?.textContent;
+  expect(properties()).toContain('Pixel dimensions—');
+  await act(async () => {
+    Object.defineProperties(images[0], { naturalWidth: { value: 1920 }, naturalHeight: { value: 1080 } });
+    images[0].dispatchEvent(new Event('load'));
+  });
+  await act(async () => {
+    Object.defineProperties(images[1], { naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
+    images[1].dispatchEvent(new Event('load'));
+  });
+  expect(properties()).toContain('Pixel dimensions1920 × 1080 px');
   expect(reads.map((url) => url.pathname)).toContain('/api/uploads/v1/public-file/images/A.webp');
   expect(reads.map((url) => url.pathname)).toContain('/api/uploads/v1/file/images/B.webp');
   await click('Disable submission');
