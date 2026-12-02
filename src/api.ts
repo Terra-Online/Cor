@@ -1,5 +1,5 @@
 export type AdminUser = {
-  uid: string;
+  uid: string; // The session API returns the public OEM ID in uid.
   role: string;
   email?: string;
   nickname?: string;

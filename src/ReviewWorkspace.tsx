@@ -51,7 +51,7 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
     <div className="app-shell">
       <aside className="workspace-sidebar">
         <div className="workspace-brand">
-          <strong>Cor</strong>
+          <strong>OEM Moderation</strong>
           <button className="mobile-menu" aria-label="Workspace navigation" aria-controls="workspace-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ReviewIcon name="menu" /></button>
         </div>
         <div id="workspace-navigation" className={menuOpen ? 'workspace-nav open' : 'workspace-nav'}>
@@ -68,9 +68,11 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
             {reportLinks.map(link => <a key={link.href} href={link.href}><ReviewIcon name={link.icon} />{link.label}</a>)}
           </nav>
           {maintenance && <div className="workspace-maintenance">{maintenance}</div>}
-        </div>
-        <div className="workspace-account">
-          <div><strong>{name || 'Open Endfield Map'}</strong><small>{user ? 'Administrator' : 'Admin workspace'}</small></div>
+          <div className="workspace-account">
+            <strong>{name || 'Open Endfield Map'}</strong>
+            <small>{user ? 'Administrator' : 'Admin workspace'}</small>
+            {user && <small>OEM ID · {user.uid}</small>}
+          </div>
         </div>
       </aside>
       <div className="workspace-canvas">

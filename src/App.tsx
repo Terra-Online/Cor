@@ -607,7 +607,7 @@ export default function App() {
           </div>
           <div className="queue-filter-row" role="group" aria-label="Status of loaded submissions">
             <strong>{nextOffset != null ? 'Loaded status' : 'Status'}</strong>
-            {(['all', ...MODERATION_STATUSES] as const).map(status => <button type="button" key={status} aria-pressed={statusFilter === status}
+            {(['all', ...MODERATION_STATUSES] as const).map(status => <button type="button" key={status} data-status={status} aria-pressed={statusFilter === status}
               onClick={() => setStatusFilter(status)}>
               {status === 'all' ? 'All statuses' : QUEUE_STATUS_LABELS[status]} <small>{status === 'all' ? kindItems.length : statusCounts.get(status) ?? 0}</small>
             </button>)}

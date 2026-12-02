@@ -5,6 +5,7 @@ import AtlosReportPage from './AtlosReportPage';
 import UserReportPage from './UserReportPage';
 import TranslationReportPage from './TranslationReportPage';
 import { ReportLocaleProvider } from './reportLocale';
+import './watermark.css';
 
 const path = window.location.pathname.replace(/\/+$/, '') || '/';
 const isReportPage = path === '/report'

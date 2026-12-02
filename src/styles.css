@@ -54,8 +54,8 @@ body:has(.app-shell)::-webkit-scrollbar, .app-shell ::-webkit-scrollbar { displa
   background: var(--surface);
 }
 .workspace-brand { display: flex; align-items: center; gap: 9px; padding: 3px 9px; }
-.workspace-brand strong { font-size: 19px; letter-spacing: -.05em; }
-.workspace-nav { margin: 26px 0 auto; overflow-y: auto; }
+.workspace-brand strong { font-size: 17px; letter-spacing: -.025em; }
+.workspace-nav { display: flex; flex: 1; flex-direction: column; margin-top: 26px; overflow-y: auto; }
 .workspace-nav nav + nav { margin-top: 24px; }
 .workspace-nav h2 { color: var(--muted); font-size: 11.5px; letter-spacing: .01em; }
 .workspace-nav h2 { margin: 0 9px 6px; }
@@ -77,9 +77,8 @@ body:has(.app-shell)::-webkit-scrollbar, .app-shell ::-webkit-scrollbar { displa
 .workspace-nav :is(a,button):hover { background: #ececef; }
 .workspace-nav [aria-current=page] { background: #e8e8f2; color: #343851; }
 .workspace-nav [aria-current=page] svg { color: var(--accent-text); }
-.workspace-account { display: flex; align-items: center; gap: 9px; padding: 12px 7px 0; border-top: 1px solid var(--line); }
+.workspace-account { margin-top: auto; padding: 12px 7px 0; border-top: 1px solid var(--line); }
 .access-symbol { display: grid; place-items: center; border-radius: 7px; background: #e7e7ef; color: #494a62; }
-.workspace-account div, .workspace-account strong { min-width: 0; }
 .workspace-account strong, .workspace-account small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-account small { color: var(--muted); }
 .workspace-canvas { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -126,6 +125,41 @@ body:has(.app-shell)::-webkit-scrollbar, .app-shell ::-webkit-scrollbar { displa
 .queue-filter-row { display: flex; flex-wrap: wrap; align-items: stretch; border-top: 1px solid var(--line); }
 .queue-filter-row > strong { align-self: center; width: 88px; padding-inline: 16px 4px; color: var(--muted); font-size: 12px; }
 .queue-filter-row button { border: 0; padding: 5px 10px; font-size: 12px; }
+.queue-filter-row button[data-status] {
+  border-block-end: 2px solid transparent;
+  background: var(--status-bg, white);
+  color: var(--status-ink, var(--ink));
+}
+.queue-filter-row button[data-status]:hover,
+.queue-filter-row button[data-status][aria-pressed=true] {
+  background: var(--status-selected, var(--accent-bg));
+  color: var(--status-ink, var(--accent-text));
+}
+.queue-filter-row button[data-status][aria-pressed=true] { border-block-end-color: var(--status-line, var(--accent)); }
+.queue-filter-row button[data-status="pending_audit"] {
+  --status-bg: #eef5ff;
+  --status-selected: #dceaff;
+  --status-ink: #254b83;
+  --status-line: #467bd1;
+}
+.queue-filter-row button[data-status="active"] {
+  --status-bg: #edf8ef;
+  --status-selected: #d8efde;
+  --status-ink: #22623a;
+  --status-line: #3e9a60;
+}
+.queue-filter-row button[data-status="flagged"] {
+  --status-bg: #fff8e4;
+  --status-selected: #ffedbd;
+  --status-ink: #725312;
+  --status-line: #bb890b;
+}
+.queue-filter-row button[data-status="stale"] {
+  --status-bg: #fff0f0;
+  --status-selected: #fce0e0;
+  --status-ink: #893c40;
+  --status-line: #c35a5d;
+}
 .queue-filter-row small { font-size: 11px; font-variant-numeric: tabular-nums; opacity: .8; }
 .date-inputs label { display: inline-flex; align-items: center; gap: 4px; }
 .app-shell summary { cursor: pointer; }
@@ -708,11 +742,11 @@ body:has(.app-shell)::-webkit-scrollbar, .app-shell ::-webkit-scrollbar { displa
   .app-shell { display: flex; flex-direction: column; }
   .workspace-sidebar { position: relative; z-index: 5; flex: none; padding: 5px 12px; border: 0; border-bottom: 1px solid var(--line); }
   .workspace-brand { padding: 0; }
-  .workspace-brand strong { font-size: 17px; }
   .app-shell .mobile-menu { display: inline-grid; place-items: center; margin-left: auto; }
-  .workspace-account, .workspace-nav { display: none; }
+  .workspace-nav { display: none; }
   .workspace-nav.open { display: block; position: absolute; top: 100%; left: 0; right: 0; max-height: 65dvh; overflow: auto; margin: 0; padding: 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
   .workspace-nav nav + nav { margin-top: 12px; }
+  .workspace-account { margin-top: 12px; }
   .workspace-canvas { flex: 1; overflow: auto; }
   .workspace-bar { flex-wrap: wrap; min-height: auto; gap: 5px; padding: 6px 12px; }
   .workspace-tools button { min-height: 27px; }
