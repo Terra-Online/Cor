@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import SubmissionHistory from './SubmissionHistory';
+import SubmissionHistory, { SubmissionReports } from './SubmissionHistory';
 import type { HistoricalSnapshot, HistoryEvent, PendingSubmission } from './api';
 
 const older: HistoricalSnapshot = {
@@ -46,7 +46,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 async function render(row = item) {
-  await act(async () => root.render(<SubmissionHistory item={row} onRefresh={refresh} />));
+  await act(async () => root.render(<>
+    <SubmissionReports key={row.id} item={row} revision={0} />
+    <SubmissionHistory item={row} onRefresh={refresh} />
+  </>));
 }
 async function click(label: string) {
   const button = [...host.querySelectorAll('button')].find(element => element.textContent?.startsWith(label));
@@ -79,7 +82,13 @@ it('reads each history on intent, retains earlier pages, and ignores late events
   });
   await render();
   expect(fetcher).not.toHaveBeenCalled();
-  await click('Report history');
+  await act(async () => {
+    const disclosure = host.querySelector<HTMLDetailsElement>('.submission-reports')!;
+    disclosure.open = true;
+    disclosure.dispatchEvent(new Event('toggle'));
+  });
+  expect(host.querySelector('.submission-reports time')?.getAttribute('datetime')).toBe(event.createdAt);
+  expect(host.querySelector('.submission-reports td')?.textContent).toBe('reporter');
   await click('Load older records');
   expect(fetcher.mock.calls[1][0]).toContain('/reports/history?cursor=a%2Bb%3D');
   expect(host.textContent).toContain('Cleared');

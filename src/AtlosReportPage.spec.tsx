@@ -72,18 +72,18 @@ it.each([
     'fetch',
     vi.fn(async (input: string) => {
       const url = new URL(input, 'http://localhost');
-      if (url.pathname.endsWith('/coverage'))
+      if (url.pathname.endsWith('/coverage')) {
+        const metric = { totalPoints: 3, coveredPoints: 2, missingPoints: 1, imageCount: 4, coverageRate: 2 / 3 };
         return Response.json({
           generatedAt: new Date().toISOString(),
-          total: {
-            totalPoints: 0,
-            coveredPoints: 0,
-            missingPoints: 0,
-            imageCount: 0,
-            coverageRate: 0,
-          },
-          regions: [],
+          total: { ...metric, totalPoints: 6, coveredPoints: 4, missingPoints: 2, imageCount: 8 },
+          regions: ['WL', 'VL'].map(key => ({
+            key, name: key, ...metric,
+            categories: [{ key: 'archives', name: 'Archives', ...metric }],
+            types: [{ key: 'archives', name: 'Archives', category: 'archives', ...metric }],
+          })),
         });
+      }
       if (url.pathname.endsWith('/ugc-likes'))
         return Response.json({
           generatedAt: new Date().toISOString(),
@@ -122,6 +122,9 @@ it.each([
     expect(reads.length).toBeLessThanOrEqual(maximumRequests);
     if (total === 4) expect(reads.at(-1)!.searchParams.get('offset')).toBe('2');
     expect(host.textContent).toContain('Show rejected');
+    const archive = host.querySelector<HTMLTableRowElement>('.report-type-table tr[data-category="archives"]');
+    expect(Array.from(archive!.cells, cell => cell.textContent)).toEqual(['Archives', '8', '4 / 6', '2', '66.7%']);
+    expect(host.querySelectorAll('.report-type-table tbody tr')).toHaveLength(1);
   } finally {
     await act(async () => root.unmount());
     host.remove();

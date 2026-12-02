@@ -7,11 +7,11 @@ import {
 import './submission-history.css';
 
 type Props = { item: PendingSubmission; onRefresh: (outcome?: string) => Promise<void> };
-type Panel = 'events' | 'reports' | 'versions';
+type Panel = 'events' | 'versions';
 type Decision = 'approved' | 'rejected';
 type Write = (operation: () => Promise<string>, revision: boolean) => void;
 
-const panels: Record<Panel, string> = { events: 'Activity', reports: 'Report history', versions: 'Versions' };
+const panels: Record<Panel, string> = { events: 'Activity', versions: 'Versions' };
 const statuses: Record<ReviewStatus, string> = {
   approved: 'Approved', rejected: 'Rejected', unknown: 'Unknown', pending_audit: 'Pending manual review', pending_openai: 'Pending AI review',
 };
@@ -75,6 +75,23 @@ function EventHistory({ id, reports }: { id: string; reports: boolean }) {
     return { items: page.items, next: page.nextCursor };
   }, [id, reports]);
   const page = usePages<HistoryEvent, string>(read);
+  if (reports) return <>
+    {page.items.length > 0 && <div className="report-history-table">
+      <table>
+        <thead><tr><th scope="col">Flag by</th><th scope="col">Event</th><th scope="col">At</th></tr></thead>
+        <tbody>{page.items.map(event => <tr key={event.id}>
+          <td>{event.reporterUserId ?? 'Unrecorded'}</td>
+          <td>{event.action === 'activated' ? 'Flagged' : actions[event.action]}
+            {event.actorUserId && event.actorUserId !== event.reporterUserId && <small>by {event.actorUserId}</small>}
+            {event.note && <small>{event.note}</small>}
+            {event.operationId && event.action === 'cleared' && <small>Operation {event.operationId}</small>}
+          </td>
+          <td><time dateTime={event.createdAt}>{displayTime(event.createdAt)}</time></td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    <PageFooter {...page} empty={!page.items.length} />
+  </>;
   return <>
     <ol className="sh-list">
       {page.items.map(event => <li key={event.id}>
@@ -93,6 +110,14 @@ function EventHistory({ id, reports }: { id: string; reports: boolean }) {
     </ol>
     <PageFooter {...page} empty={!page.items.length} />
   </>;
+}
+
+export function SubmissionReports({ item, revision }: { item: PendingSubmission; revision: number }) {
+  const [open, setOpen] = useState(false);
+  return <details className="submission-history submission-reports" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Flag history <small>{item.flagCount} active</small></summary>
+    {open && <EventHistory key={revision} id={item.id} reports />}
+  </details>;
 }
 
 function versionLabel(snapshot: HistoricalSnapshot) {
@@ -274,7 +299,7 @@ function Inspector({ item, onRefresh }: Props) {
     {refreshError && <div><p role="alert">{refreshError}</p><button type="button" onClick={() => void refresh(notice)}>Retry refresh</button></div>}
     <div id={regionId} key={versionKey}>
       {panel && !busy && !refreshError && (panel === 'versions' ? <Versions item={item} write={write} /> :
-        <EventHistory key={panel} id={item.id} reports={panel === 'reports'} />)}
+        <EventHistory id={item.id} reports={false} />)}
     </div>
   </details>;
 }

@@ -11,21 +11,16 @@ import {
   listPendingSubmissions,
 } from './api';
 import ReportHeader from './ReportHeader';
-import { reportCategoryAsset, reportItemAsset } from './reportAssets';
+import { reportCategoryAsset } from './reportAssets';
 import { BarTrack, DailyChart, DatePeriod, EmptyReport, Metrics, Panel, RangeControl, type Range } from './ReportCharts';
 import { formatReportInteger, useReportLocale, type ReportLocale } from './reportLocale';
 
+type CoverageRow = { key: string; name: string; metric: ImageCoverageMetric };
+type CategoryCoverage = Omit<CoverageRow, 'name'> & { types: CoverageRow[] };
+
 type ReportModel = {
   report: ImageCoverageReport;
-  uploadCount: number;
-  imageCount: number;
-  coverageRate: number;
-  coreCoverageRate: number;
-  uploadTypes: Array<{ key: string; name: string; count: number }>;
-  regions: Array<{ key: string; name: string; metric: ImageCoverageMetric; rate: number }>;
-  categories: Array<{ key: string; name: string; metric: ImageCoverageMetric; rate: number }>;
-  coreTypes: Array<{ key: string; name: string; metric: ImageCoverageMetric }>;
-  otherTypes: Array<{ key: string; name: string; metric: ImageCoverageMetric }>;
+  categories: CategoryCoverage[];
   dailyUploads: Array<{ date: string; count: number; rejectedCount: number }>;
   ugcLikes: UgcLikeReport;
   contributors: ContributorStats[];
@@ -43,17 +38,6 @@ type ContributorStats = {
 };
 
 type ContributorSort = 'contributions' | 'likes' | 'karma';
-const UPLOAD_TYPE_ORDER = [
-  'gather',
-  'aurylene',
-  'crate_i',
-  'crate_ii',
-  'crate_iii',
-  'cratesurprise',
-  'cratelocked',
-  'archives',
-] as const;
-
 const TYPE_NAMES: Record<ReportLocale, Record<string, string>> = {
   'zh-CN': { aurylene: '醚质', crate_i: '初级储藏箱', crate_ii: '中级储藏箱', crate_iii: '高级储藏箱', cratesurprise: '惊喜储藏箱', cratelocked: '上锁储藏箱', gather: '采集点', archives: '档案', crates: '储藏箱', wooden_box: '木箱', guiding_butterflies: '引路蝴蝶', pressure_plate: '压力板', aero_salvage: '浮空回收' },
   'zh-HK': { aurylene: '醚質', crate_i: '初級儲藏箱', crate_ii: '中級儲藏箱', crate_iii: '高級儲藏箱', cratesurprise: '驚喜儲藏箱', cratelocked: '上鎖儲藏箱', gather: '採集點', archives: '檔案', crates: '儲藏箱', wooden_box: '木箱', guiding_butterflies: '引路蝴蝶', pressure_plate: '壓力板', aero_salvage: '浮空回收' },
@@ -64,22 +48,14 @@ const ATLOS_COPY = {
   'zh-CN': {
     title: '地图集影像计划',
     unavailable: '生产统计暂时不可用。',
-    coreMetrics: '影像计划核心数据',
-    uploads: '累计影像上传',
-    collectionCoverage: '收集物点位覆盖',
-    coreCoverage: '核心类型覆盖',
-    coreTypeCoverage: '核心类型覆盖',
     imageUnit: ' 张',
-    imagePointRatio: '图片点位比',
-    otherCoverage: '其余类型覆盖',
-    categoryCoverage: '分类覆盖率',
-    typeImageTotal: '类型影像总量',
     totalCollection: '总收集率',
     regionCoverage: '区域覆盖率',
-    imageTotal: '图片总量',
+    imageTotal: '公开图片',
+    missingPoints: '缺图点位',
+    typeCoverage: '点位类型覆盖',
     pointTotal: '点位总量',
     imagePointTotal: '图片/点位量',
-    imagesPerPoint: '张图片 / 点位',
     dailyUploads: '每日上传数量',
     showRejected: '显示审核拒绝',
     selectedStats: '所选范围上传统计',
@@ -133,22 +109,14 @@ const ATLOS_COPY = {
   'zh-HK': {
     title: '地圖集影像計劃',
     unavailable: '生產統計暫時不可用。',
-    coreMetrics: '影像計劃核心數據',
-    uploads: '累計影像上傳',
-    collectionCoverage: '收集物點位覆蓋',
-    coreCoverage: '核心類型覆蓋',
-    coreTypeCoverage: '核心類型覆蓋',
     imageUnit: ' 張',
-    imagePointRatio: '圖片點位比',
-    otherCoverage: '其餘類型覆蓋',
-    categoryCoverage: '分類覆蓋率',
-    typeImageTotal: '類型影像總量',
     totalCollection: '總收集率',
     regionCoverage: '區域覆蓋率',
-    imageTotal: '圖片總量',
+    imageTotal: '公開圖片',
+    missingPoints: '缺圖點位',
+    typeCoverage: '點位類型覆蓋',
     pointTotal: '點位總量',
     imagePointTotal: '圖片/點位量',
-    imagesPerPoint: '張圖片 / 點位',
     dailyUploads: '每日上傳數量',
     showRejected: '顯示審核拒絕',
     selectedStats: '所選範圍上傳統計',
@@ -202,22 +170,14 @@ const ATLOS_COPY = {
   en: {
     title: 'Atlas Image Program',
     unavailable: 'Production statistics are temporarily unavailable.',
-    coreMetrics: 'Key image program metrics',
-    uploads: 'Total image uploads',
-    collectionCoverage: 'Collectible point coverage',
-    coreCoverage: 'Core type coverage',
-    coreTypeCoverage: 'Core Type Coverage',
     imageUnit: ' images',
-    imagePointRatio: 'image-to-point ratio',
-    otherCoverage: 'Other Type Coverage',
-    categoryCoverage: 'Category Coverage',
-    typeImageTotal: 'Images by Type',
     totalCollection: 'Overall coverage',
     regionCoverage: 'Regional Coverage',
-    imageTotal: 'Images',
+    imageTotal: 'Public images',
+    missingPoints: 'Missing',
+    typeCoverage: 'Coverage by Point Type',
     pointTotal: 'Points',
     imagePointTotal: 'Images / Points',
-    imagesPerPoint: 'images / point',
     dailyUploads: 'Daily Uploads',
     showRejected: 'Show rejected',
     selectedStats: 'Upload statistics for selected range',
@@ -279,8 +239,7 @@ const DETAIL_COPY = {
 async function loadImages() {
   const [report, submissions, ugcLikes] = await Promise.all([getImageCoverage(), loadReportSubmissions(), getUgcLikeReport()]);
   // A rejected revision and a visible public snapshot are independent server facts.
-  return buildReportModel(report, submissions.filter(item => item.publicSnapshot !== null), ugcLikes,
-    submissions.filter(item => item.frontier.reviewStatus === 'rejected'));
+  return buildReportModel(report, submissions, ugcLikes);
 }
 
 export default function AtlosReportPage() {
@@ -296,14 +255,11 @@ function ImageReport({ model }: { model: ReportModel }) {
   const { locale } = useReportLocale();
   const copy = ATLOS_COPY[locale];
   const labels = DETAIL_COPY[locale];
-  const pct = (rate: number) => rate.toLocaleString(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const total = model.report.total;
-  const regions = [...model.regions].sort((a, b) => regionOrder(a) - regionOrder(b)).map(region => ({
-    key: region.key, label: displayRegionName(region.key, region.name, locale), metric: region.metric,
+  const regions = [...model.report.regions].sort((a, b) => regionOrder(a) - regionOrder(b)).map(region => ({
+    key: region.key, label: displayRegionName(region.key, region.name, locale), metric: region,
   }));
-  const categories = model.categories.map(category => ({ key: category.key, label: displayCategoryName(category.key, category.name, locale), metric: category.metric, icon: reportCategoryAsset(category.key) }));
   return <>
-    <Metrics label={copy.coreMetrics} items={[[copy.uploads, model.uploadCount], [copy.collectionCoverage, pct(model.coverageRate)], [copy.coreCoverage, pct(model.coreCoverageRate)]]} />
     <nav className="report-sections" aria-label={labels.sections}>
       <a href="#coverage">{labels.coverage}</a><a href="#uploads">{labels.uploads}</a><a href="#reactions">{labels.reactions}</a><a href="#contributors">{labels.people}</a>
     </nav>
@@ -312,40 +268,31 @@ function ImageReport({ model }: { model: ReportModel }) {
         <CoverageRows rows={[...regions, { key: 'all', label: copy.totalCollection, metric: total }]} />
       </Panel>
       <Panel title={copy.imagePointTotal}>
-        <QuantityRows rows={[[copy.imageTotal, model.imageCount], [copy.pointTotal, total.totalPoints]]} />
-        <p className="report-ratio"><strong>{total.totalPoints ? (model.imageCount / total.totalPoints).toLocaleString(locale, { maximumFractionDigits: 2 }) : '—'}</strong>{copy.imagesPerPoint}</p>
+        <QuantityRows rows={[[copy.imageTotal, total.imageCount], [copy.pointTotal, total.totalPoints]]} />
+        <p className="report-ratio"><strong>{formatReportInteger(total.missingPoints, locale)}</strong>{copy.missingPoints}</p>
       </Panel>
     </div>
     <UploadTrend items={model.dailyUploads} />
-    <div className="report-pair report-breakdown">
-      <Panel title={copy.typeImageTotal}>
-        <QuantityRows rows={model.uploadTypes.map(item => [
-          displayTypeName(item.key, item.name, locale), item.count, reportItemAsset(item.key === 'archives' ? 'exbook' : item.key),
-        ])} />
-      </Panel>
-      <Panel title={copy.categoryCoverage}><CoverageRows rows={categories} /></Panel>
-    </div>
-    <TypeCoverage title={copy.coreTypeCoverage} rows={model.coreTypes} showRatio />
-    {model.otherTypes.length > 0 && <TypeCoverage title={copy.otherCoverage} rows={model.otherTypes} />}
+    <TypeCoverage categories={model.categories} />
     <Reactions report={model.ugcLikes} />
     <Contributors contributors={model.contributors} />
   </>;
 }
 
-function regionOrder(region: ReportModel['regions'][number]): number {
+function regionOrder(region: ImageCoverageReport['regions'][number]): number {
   const identity = `${region.key} ${region.name}`.toLowerCase();
   if (region.key.toUpperCase() === 'WL' || identity.includes('武陵') || identity.includes('wuling')) return 0;
   if (region.key.toUpperCase() === 'VL' || identity.includes('谷地') || identity.includes('valley')) return 1;
   return 2;
 }
 
-function CoverageRows({ rows }: { rows: { key: string; label: string; metric: ImageCoverageMetric; icon?: string }[] }) {
+function CoverageRows({ rows }: { rows: { key: string; label: string; metric: ImageCoverageMetric }[] }) {
   const { locale } = useReportLocale();
   const copy = DETAIL_COPY[locale];
   if (!rows.some(row => row.metric.totalPoints)) return <EmptyReport />;
-  return <ul className="report-coverage-bars">{rows.map(({ key, label, metric, icon }) => (
+  return <ul className="report-coverage-bars">{rows.map(({ key, label, metric }) => (
     <li key={key} data-region={key.toLowerCase()}>
-      <div className="report-coverage-name">{icon && <img src={icon} alt="" loading="lazy" />}{label}</div>
+      <div className="report-coverage-name">{label}</div>
       <strong>{metric.coverageRate.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 })}</strong>
       <BarTrack percent={metric.coverageRate * 100} />
       <small>{copy.covered} {formatReportInteger(metric.coveredPoints, locale)} / {formatReportInteger(metric.totalPoints, locale)}</small>
@@ -353,31 +300,42 @@ function CoverageRows({ rows }: { rows: { key: string; label: string; metric: Im
   ))}</ul>;
 }
 
-function QuantityRows({ rows }: { rows: [string, number, string?][] }) {
+function QuantityRows({ rows }: { rows: [string, number][] }) {
   const { locale } = useReportLocale();
   const maximum = Math.max(...rows.map(([, value]) => value), 1);
-  return <ul className="report-quantities">{rows.map(([label, value, icon]) => (
+  return <ul className="report-quantities">{rows.map(([label, value]) => (
     <li key={label}>
-      <span>{icon && <img src={icon} alt="" loading="lazy" />}{label}</span>
+      <span>{label}</span>
       <BarTrack percent={value / maximum * 100} />
       <strong>{formatReportInteger(value, locale)}</strong>
     </li>
   ))}</ul>;
 }
 
-function TypeCoverage({ title, rows, showRatio = false }: { title: string; rows: ReportModel['coreTypes']; showRatio?: boolean }) {
+function TypeCoverage({ categories }: { categories: CategoryCoverage[] }) {
   const { locale } = useReportLocale();
   const copy = ATLOS_COPY[locale];
   const labels = DETAIL_COPY[locale];
+  const integer = (number: number) => formatReportInteger(number, locale);
   const percent = (rate: number) => rate.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 });
-  return <Panel title={title}>{rows.length ? <div className="report-table-scroll">
-    <table className="report-table">
-      <thead><tr><th>{labels.type}</th><th>{copy.imageTotal}</th><th>{copy.pointTotal}</th><th>{labels.coverageRate}</th>{showRatio && <th>{copy.imagePointRatio}</th>}</tr></thead>
-      <tbody>{rows.map(({ key, name, metric }) => <tr key={key}>
-        <th scope="row">{displayTypeName(key, name, locale)}</th><td>{formatReportInteger(metric.imageCount, locale)}</td>
-        <td>{formatReportInteger(metric.totalPoints, locale)}</td><td><div className="report-table-bar"><BarTrack percent={metric.coverageRate * 100} /><strong>{percent(metric.coverageRate)}</strong></div></td>
-        {showRatio && <td>{percent(metric.totalPoints ? metric.imageCount / metric.totalPoints : 0)}</td>}
-      </tr>)}</tbody>
+  const cells = (metric: ImageCoverageMetric) => <>
+    <td>{integer(metric.imageCount)}</td>
+    <td>{integer(metric.coveredPoints)} / {integer(metric.totalPoints)}</td>
+    <td data-missing={metric.missingPoints > 0}>{integer(metric.missingPoints)}</td>
+    <td><div className="report-table-bar"><BarTrack percent={metric.coverageRate * 100} /><strong>{percent(metric.coverageRate)}</strong></div></td>
+  </>;
+  return <Panel title={copy.typeCoverage}>{categories.length ? <div className="report-table-scroll">
+    <table className="report-table report-type-table">
+      <thead><tr><th scope="col">{labels.type}</th><th scope="col">{copy.imageTotal}</th><th scope="col">{labels.covered} / {copy.pointTotal}</th><th scope="col">{copy.missingPoints}</th><th scope="col">{labels.coverageRate}</th></tr></thead>
+      {categories.map(category => <tbody key={category.key}>
+        <tr className="report-category-total" data-category={category.key}>
+          <th scope="row"><img src={reportCategoryAsset(category.key)} alt="" loading="lazy" />{displayCategoryName(category.key, locale)}</th>
+          {cells(category.metric)}
+        </tr>
+        {category.types.filter(type => category.types.length > 1 || type.key !== category.key).map(({ key, name, metric }) => <tr key={key} data-type={key}>
+          <th scope="row">{displayTypeName(key, name, locale)}</th>{cells(metric)}
+        </tr>)}
+      </tbody>)}
     </table>
   </div> : <EmptyReport />}</Panel>;
 }
@@ -389,7 +347,7 @@ function UploadTrend({ items }: { items: ReportModel['dailyUploads'] }) {
   const [range, setRange] = useState<Range>(90);
   const [showRejected, setShowRejected] = useState(false);
   const visible = range === 'all' ? items : items.slice(-range);
-  const totals = visible.map(item => item.count + item.rejectedCount);
+  const totals = visible.map(item => item.count + (showRejected ? item.rejectedCount : 0));
   const total = totals.reduce((sum, value) => sum + value, 0);
   return <Panel title={copy.dailyUploads} id="uploads" controls={<RangeControl range={range} onChange={setRange} options={[7, 30, 90, 'all']} />}>
     <div className="report-trend-tools">
@@ -584,90 +542,32 @@ function buildReportModel(
   report: ImageCoverageReport,
   submissions: PendingSubmission[],
   ugcLikes: UgcLikeReport,
-  rejectedSubmissions: PendingSubmission[],
 ): ReportModel {
-  const imageSubmissions = submissions.filter((submission) => submission.kind === 'image');
-  const rejectedImageSubmissions = rejectedSubmissions.filter((submission) => submission.kind === 'image');
-  const allSubmissions = [...submissions, ...rejectedSubmissions];
-  const allImageSubmissions = [...imageSubmissions, ...rejectedImageSubmissions];
-  const imageCount = allImageSubmissions.length;
-  const dailyUploads = buildDailyUploadCounts(imageSubmissions, rejectedImageSubmissions);
-  const uploadCount = allImageSubmissions.length;
-  const uploadTypeCounts = new Map<string, number>();
-  for (const submission of imageSubmissions) {
-    const key = canonicalUploadTypeKey(submission.poiType);
-    uploadTypeCounts.set(key, (uploadTypeCounts.get(key) ?? 0) + 1);
+  const images = submissions.filter(submission => submission.kind === 'image');
+  const publicImages = images.filter(submission => submission.publicSnapshot !== null);
+  const rejectedImages = images.filter(submission => submission.frontier.reviewStatus === 'rejected');
+  const categoryGroups = new Map<string, Map<string, { name: string; metrics: ImageCoverageMetric[] }>>();
+  for (const region of report.regions) {
+    for (const type of region.types) {
+      const category = categoryGroups.get(type.category) ?? new Map();
+      categoryGroups.set(type.category, category);
+      const group = category.get(type.key) ?? { name: type.name, metrics: [] };
+      group.metrics.push(type);
+      category.set(type.key, group);
+    }
   }
-
-  const uploadTypes = UPLOAD_TYPE_ORDER.map((key) => ({
-    key,
-    name: TYPE_NAMES['zh-CN'][key],
-    count: uploadTypeCounts.get(key) ?? 0,
-  }));
-
-  const allTypes = report.regions.flatMap((region) => region.types);
-
-  const categoryKeys = ['collection', 'archives', 'exploration'];
-  const categories = categoryKeys.map((key) => {
-    const matching = report.regions.flatMap((region) => region.categories.filter((category) => category.key === key));
-    const metric = sumMetrics(matching);
-    return {
-      key,
-      name: matching[0]?.name ?? categoryName(key),
-      metric,
-      rate: metric.coverageRate,
-    };
-  }).filter((category) => category.metric.totalPoints > 0);
-
-  const coreDefinitions = [
-    { key: 'aurylene', name: '醚质', matches: (key: string) => key === 'aurylene' },
-    { key: 'crates', name: '储藏箱', matches: (key: string) => key.startsWith('crate') },
-    { key: 'archives', name: '档案', matches: (key: string) => key === 'archives' },
-    { key: 'gather', name: '采集点', matches: (key: string) => key === 'gather' },
-  ];
-  const coreTypes = coreDefinitions.map((definition) => ({
-    key: definition.key,
-    name: definition.name,
-    metric: sumMetrics(allTypes.filter((type) => definition.matches(type.key))),
-  })).filter((item) => item.metric.totalPoints > 0);
-  const coreCoverageRate = sumMetrics(coreTypes.map((item) => item.metric)).coverageRate;
-
-  const otherTypeGroups = new Map<string, { name: string; metrics: ImageCoverageMetric[] }>();
-  for (const type of allTypes) {
-    if (coreDefinitions.some((definition) => definition.matches(type.key))) continue;
-    const current = otherTypeGroups.get(type.key) ?? { name: type.name, metrics: [] };
-    current.metrics.push(type);
-    otherTypeGroups.set(type.key, current);
-  }
-  const otherTypes = [...otherTypeGroups.entries()]
-    .map(([key, group]) => ({
-      key,
-      name: TYPE_NAMES['zh-CN'][key] ?? group.name,
-      metric: sumMetrics(group.metrics),
-    }))
-    .filter((item) => item.metric.totalPoints > 0)
-    .sort((left, right) => right.metric.totalPoints - left.metric.totalPoints)
-    .slice(0, 6);
-
+  const categories = [...categoryGroups].map(([key, groups]) => {
+    const types = [...groups].map(([type, { name, metrics }]) => ({ key: type, name, metric: sumMetrics(metrics) }))
+      .sort((a, b) => b.metric.missingPoints - a.metric.missingPoints || b.metric.totalPoints - a.metric.totalPoints);
+    return { key, metric: sumMetrics(types.map(type => type.metric)), types };
+  });
   return {
     report,
-    uploadCount,
-    imageCount,
-    coverageRate: report.total.coverageRate,
-    coreCoverageRate,
-    uploadTypes,
-    regions: report.regions.map((region) => ({
-      key: region.key,
-      name: region.name,
-      metric: region,
-      rate: region.coverageRate,
-    })),
     categories,
-    coreTypes,
-    otherTypes,
-    dailyUploads,
+    dailyUploads: buildDailyUploadCounts(publicImages, rejectedImages),
     ugcLikes,
-    contributors: buildContributorStats(allSubmissions, ugcLikes.contributorLikes ?? []),
+    contributors: buildContributorStats(submissions.filter(item =>
+      item.publicSnapshot !== null || item.frontier.reviewStatus === 'rejected'), ugcLikes.contributorLikes ?? []),
   };
 }
 
@@ -768,24 +668,17 @@ function sumMetrics(metrics: ImageCoverageMetric[]): ImageCoverageMetric {
   };
 }
 
-function categoryName(key: string): string {
-  if (key === 'collection') return '收集物';
-  if (key === 'archives') return '档案';
-  if (key === 'exploration') return '探索';
-  return key;
-}
-
 function displayTypeName(key: string, fallback: string, locale: ReportLocale): string {
   return TYPE_NAMES[locale][key] ?? (locale === 'en' ? humanizeKey(key, fallback) : fallback);
 }
 
-function displayCategoryName(key: string, fallback: string, locale: ReportLocale): string {
+function displayCategoryName(key: string, locale: ReportLocale): string {
   const names: Record<ReportLocale, Record<string, string>> = {
     'zh-CN': { collection: '收集物', archives: '档案', exploration: '探索' },
     'zh-HK': { collection: '收集物', archives: '檔案', exploration: '探索' },
     en: { collection: 'Collection', archives: 'Archives', exploration: 'Exploration' },
   };
-  return names[locale][key] ?? (locale === 'en' ? humanizeKey(key, fallback) : fallback);
+  return names[locale][key] ?? humanizeKey(key, key);
 }
 
 function displayRegionName(key: string, fallback: string, locale: ReportLocale): string {

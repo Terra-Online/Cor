@@ -30,7 +30,7 @@ import {
 import ImageCoverageView, { type CoverageRegionFilter } from './ImageCoverageView';
 import OrphanImagesView from './OrphanImagesView';
 import ModerationActions, { actionLabel } from './ModerationActions';
-import SubmissionHistory from './SubmissionHistory';
+import SubmissionHistory, { SubmissionReports } from './SubmissionHistory';
 import ReviewWorkspace, { ReviewIcon, type WorkspaceView } from './ReviewWorkspace';
 import './styles.css';
 
@@ -513,6 +513,7 @@ export default function App() {
   const bulkActions = new Set(selectedVisibleItems.flatMap(availableActions));
   bulkActions.delete('restore');
   const inspectedActions = selected ? availableActions(selected) : [];
+  const frontierIsPublic = Boolean(selected?.publicSnapshot && selected.publicSnapshot.snapshotId === selected.frontier.snapshotId);
   const activeViewLoading = activeView === 'review'
     ? loading
     : activeView === 'duplicates'
@@ -573,41 +574,27 @@ export default function App() {
   return (
     <ReviewWorkspace
       user={access.user} view={view} onNavigate={navigate}
+      inspectorBack={activeView === 'review' && (submissionId || (mobileInspector && selected)) ? {
+        linked: Boolean(submissionId), onClick: submissionId ? returnToQueue : () => setMobileInspector(false),
+      } : undefined}
       maintenance={view === 'review' && !submissionId && <button type="button" disabled={loading || Boolean(busyAction)}
         onClick={() => void archiveTestImageSubmissions()}>Archive _test images</button>}
       toolbar={<div className="workspace-tools">
-        <button type="button" onClick={refreshActiveView} disabled={activeViewLoading} aria-label="Refresh"><ReviewIcon name="refresh" />Refresh</button>
+        <button type="button" onClick={refreshActiveView} disabled={activeViewLoading} aria-label="Refresh"><ReviewIcon name="refresh" /><span>Refresh</span></button>
       </div>}
     >
       {error && <div className="notice" role="status">{error}</div>}
-      {activeView === 'review' && submissionId ? (
-        <section className="duplicate-summary-panel">
-          <div>
-            <h1>Linked submission</h1>
-            <p>{submissionId} · All dates and statuses</p>
-          </div>
-          <button type="button" onClick={returnToQueue} disabled={loading || Boolean(busyAction)}>Back to queue</button>
-        </section>
-      ) : activeView === 'review' && !reportMode ? (
+      {activeView === 'review' && !submissionId && !reportMode ? (
         <section className="queue-header" aria-label="Review queue filters">
-          <div className="queue-heading">
-            <div>
-              <h1>Review queue</h1>
-              <p>{formatDateRangeLabel(uploadStats.startDate, uploadStats.endDate)} · Loaded {items.length} of {uploadStats.total}
-                {nextOffset != null && <button type="button" className="load-more" disabled={loading || Boolean(busyAction)}
-                  onClick={() => void refresh(false, nextOffset)}>Load more submissions</button>}
-              </p>
-            </div>
-            <div className="queue-metrics" role="group" aria-label="Submission kind">
-              {([
-                ['all', 'All uploads', uploadStats.total],
-                ['image', 'Images', uploadStats.imageCount],
-                ['comment', 'Comments', uploadStats.commentCount],
-              ] as const).map(([kind, label, count]) =>
-                <button key={kind} type="button" aria-label={label} aria-pressed={kindFilter === kind} onClick={() => setKindFilter(kind)}>
-                  <span>{label}</span><strong>{count.toLocaleString()}</strong>
-                </button>)}
-            </div>
+          <div className="queue-metrics" role="group" aria-label="Submission kind">
+            {([
+              ['all', 'All uploads', uploadStats.total],
+              ['image', 'Images', uploadStats.imageCount],
+              ['comment', 'Comments', uploadStats.commentCount],
+            ] as const).map(([kind, label, count]) =>
+              <button key={kind} type="button" aria-label={label} aria-pressed={kindFilter === kind} onClick={() => setKindFilter(kind)}>
+                <span>{label}</span><strong>{count.toLocaleString()}</strong>
+              </button>)}
           </div>
           <div className="queue-filter-row" role="group" aria-label="Date range">
             <strong>Date range</strong>
@@ -625,10 +612,6 @@ export default function App() {
               {status === 'all' ? 'All statuses' : QUEUE_STATUS_LABELS[status]} <small>{status === 'all' ? kindItems.length : statusCounts.get(status) ?? 0}</small>
             </button>)}
           </div>
-          {uploadStats.byType.length > 0 && <div className="type-breakdown">
-            <strong>By POI type</strong><dl aria-label="Uploads by POI type">{uploadStats.byType.map(entry =>
-              <div key={entry.type}><dt>{entry.type}</dt><dd>{entry.count.toLocaleString()}</dd></div>)}</dl>
-          </div>}
         </section>
       ) : activeView === 'duplicates' ? (
         <section className="duplicate-summary-panel">
@@ -638,7 +621,7 @@ export default function App() {
           </div>
         </section>
       ) : null}
-      {activeView === 'review' && reportMode && <section className="queue-header">
+      {activeView === 'review' && !submissionId && reportMode && <section className="queue-header">
         <h1>Retained reports</h1>
         <div className="report-controls">
           <span>All dates and review states. Offset {reportOffset}.</span>
@@ -655,6 +638,11 @@ export default function App() {
               ref={input => { if (input) input.indeterminate = selectedVisibleItems.length > 0 && selectedVisibleItems.length < visibleItems.length; }}
               onChange={event => event.target.checked ? selectVisible() : clearVisibleSelection()} />
             <h2>Submissions <span>{visibleItems.length}</span></h2>
+            {!reportMode && !submissionId && nextOffset != null && <>
+              <span className="queue-page-count">{items.length} / {uploadStats.total}</span>
+              <button type="button" className="load-more" disabled={loading || Boolean(busyAction)}
+                onClick={() => void refresh(false, nextOffset)}>Load more submissions</button>
+            </>}
           </div>
           {selectedVisibleItems.length > 0 && <section className="state-actions" aria-label="Bulk actions">
             <h3>{selectedVisibleItems.length} selected</h3>
@@ -687,52 +675,21 @@ export default function App() {
         <section className="inspector" aria-label="Submission inspector" key={selected?.id}>
           {selected ? (
             <>
-              <button type="button" className="mobile-back" onClick={() => setMobileInspector(false)}>← Submissions</button>
               <div className="inspector-heading">
-                <div><span className="section-label">Submission details</span><h2>{formatItemTitle(selected)}</h2></div>
+                <h2>{formatItemTitle(selected)}</h2>
                 <a href={submissionShareUrl(selected)} target="_blank" rel="noreferrer">Open {selected.kind} ↗</a>
               </div>
               <dl className="snapshot-facts">
                 <div><dt>Submitted by</dt><dd>{selected.submitter?.nickname || selected.submitter?.publicUid || selected.userId}</dd></div>
-                <div><dt>Flags</dt><dd>{formatFlagCount(selected.flagCount)}</dd></div>
                 <div><dt>Frontier snapshot</dt><dd>{selected.frontier.snapshotId}</dd></div>
                 <div><dt>Review status</dt><dd>{selected.frontier.reviewStatus}</dd></div>
               </dl>
               {selected.authorDeletedAt && <p className="snapshot-meta">Deleted by author · {formatAuditTime(selected.authorDeletedAt)}</p>}
               {selected.adminDeletedAt && <p className="snapshot-meta">Disabled by {selected.adminDeletedBy || 'admin'} · {formatAuditTime(selected.adminDeletedAt)}</p>}
               {selected.latestReviewAudit?.note && <p className="note">Latest note · {selected.latestReviewAudit.note}</p>}
-              <details className="submission-properties">
-                <summary>Properties</summary>
-                <div className="meta-grid">
-                  <div><span>Kind</span><strong>{selected.kind}</strong></div>
-                  <div><span>Author deleted</span><strong>{selected.authorDeletedAt || 'No'}</strong></div>
-                  <div><span>Admin disabled</span><strong>{selected.adminDeletedAt || 'No'} {selected.adminDeletedBy}</strong></div>
-                  <div><span>Flags</span><strong>{formatFlagCount(selected.flagCount)}</strong></div>
-                  <div><span>Point hash</span><strong>{selected.poiHash}</strong></div>
-                  <div><span>POI</span><strong>{selected.markerId}</strong></div>
-                  <div><span>Status</span><strong>{statusLabel(selected.status)}</strong></div>
-                  {selected.kind === 'image' && (
-                    <>
-                      <div><span>MIME</span><strong>{selected.frontier.mimeType || '-'}</strong></div>
-                      <div><span>Size</span><strong>{formatBytes(selected.frontier.sizeBytes)}</strong></div>
-                    </>
-                  )}
-                  <div><span>Type</span><strong>{selected.poiType}</strong></div>
-                  <div><span>Submission ID</span><strong>{selected.id}</strong></div>
-                  <div><span>User</span><strong>{formatUserSummary(selected)}</strong></div>
-                  {selected.kind === 'comment' && (
-                    <>
-                      <div><span>Parent</span><strong>{selected.parentId || '-'}</strong></div>
-                      <div><span>Depth</span><strong>{selected.commentDepth}</strong></div>
-                    </>
-                  )}
-                  <div><span>Created</span><strong>{formatAuditTime(selected.createdAt)}</strong></div>
-                  <div><span>Updated</span><strong>{formatAuditTime(selected.updatedAt)}</strong></div>
-                </div>
-              </details>
               <div className="snapshot-comparison" aria-label="Submission content" role="group">
                 <section className="snapshot-section">
-                  <h3><ReviewIcon name={selected.kind} />Frontier {selected.kind}</h3>
+                  <h3><ReviewIcon name={selected.kind} />{frontierIsPublic ? 'Currently public' : `Frontier ${selected.kind}`}</h3>
                   {selected.kind === 'image' ? (
                     <div className="image-frame">
                       {imagePreview && imagePreview.path === frontierImagePath ? (
@@ -748,22 +705,46 @@ export default function App() {
                   )}
                   {selected.kind === 'image' && selected.frontier.content && <p className="content">{selected.frontier.content}</p>}
                 </section>
-                <section className="snapshot-section">
+                {!frontierIsPublic && <section className="snapshot-section">
                   <h3>Currently public</h3>
                   {selected.publicSnapshot ? <>
                     <p className="snapshot-meta">Snapshot {selected.publicSnapshot.snapshotId} / {selected.publicSnapshot.reviewStatus}</p>
                     {selected.publicSnapshot.content && <p>{selected.publicSnapshot.content}</p>}
                     {selected.publicSnapshot.filePath && <PublicSnapshotImage filePath={selected.publicSnapshot.filePath} />}
-                    <p className="snapshot-meta">{selected.publicSnapshot.snapshotId === selected.frontier.snapshotId ? 'Same version as frontier.' : 'Public content differs from the frontier under inspection.'}</p>
                   </> : <p>Hidden: no currently public version.</p>}
-                </section>
+                </section>}
               </div>
+              <SubmissionReports item={selected} revision={requestSequence.current} />
               {inspectedActions.length > 0 && <section className="action-section" aria-label="Submission actions">
                 <h3>Submission actions</h3>
                 <ModerationActions key={JSON.stringify([selected.id, selected.frontier.snapshotId, selected.frontier.reviewStatus, selected.lifecycleVersion, selected.flagCount])}
                   actions={inspectedActions} busy={loading || Boolean(busyAction)}
                   onAction={(action, note) => action === 'ai' ? sendSelectedToAi([selected]) : decide(selected, action, note)} />
               </section>}
+              <details className="submission-properties">
+                <summary>Properties</summary>
+                <div className="meta-grid">
+                  <div><span>Point hash</span><strong>{selected.poiHash}</strong></div>
+                  <div><span>POI</span><strong>{selected.markerId}</strong></div>
+                  <div><span>Status</span><strong>{statusLabel(selected.status)}</strong></div>
+                  {selected.kind === 'image' && (
+                    <>
+                      <div><span>MIME</span><strong>{selected.frontier.mimeType || '-'}</strong></div>
+                      <div><span>Size</span><strong>{formatBytes(selected.frontier.sizeBytes)}</strong></div>
+                    </>
+                  )}
+                  <div><span>Submission ID</span><strong>{selected.id}</strong></div>
+                  <div><span>Author ID / Role / Karma</span><strong>{formatUserSummary(selected)}</strong></div>
+                  {selected.kind === 'comment' && (
+                    <>
+                      <div><span>Parent</span><strong>{selected.parentId || '-'}</strong></div>
+                      <div><span>Depth</span><strong>{selected.commentDepth}</strong></div>
+                    </>
+                  )}
+                  <div><span>Created</span><strong>{formatAuditTime(selected.createdAt)}</strong></div>
+                  <div><span>Updated</span><strong>{formatAuditTime(selected.updatedAt)}</strong></div>
+                </div>
+              </details>
               <SubmissionHistory item={selected} onRefresh={refreshInspector} />
             </>
           ) : (
@@ -876,12 +857,9 @@ function buildUploadStats(
   dateRange: { startDate: Date; endDate: Date },
   serverStats: ReviewSubmissionStats | null,
 ): {
-  startDate: Date;
-  endDate: Date;
   total: number;
   imageCount: number;
   commentCount: number;
-  byType: { type: string; count: number }[];
 } {
   const { startDate, endDate } = dateRange;
   const matchingItems = items.filter((item) => {
@@ -894,27 +872,14 @@ function buildUploadStats(
   const fallbackImageCount = matchingItems.filter((item) => item.kind === 'image').length;
   const fallbackCommentCount = matchingItems.filter((item) => item.kind === 'comment').length;
 
-  const typeCounts = new Map<string, number>();
-  for (const item of matchingItems) {
-    const type = item.poiType || 'unknown';
-    typeCounts.set(type, (typeCounts.get(type) ?? 0) + 1);
-  }
-
-  const fallbackByType = [...typeCounts.entries()]
-    .map(([type, count]) => ({ type, count }))
-    .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
-
   // The API's aggregate can lag behind its item list. When the full result set
   // is present, derive every count from the items so all totals share one source.
   const hasCompleteItemSet = !serverStats || matchingItems.length >= serverStats.total;
   if (hasCompleteItemSet) {
     return {
-      startDate,
-      endDate,
       total: matchingItems.length,
       imageCount: fallbackImageCount,
       commentCount: fallbackCommentCount,
-      byType: fallbackByType,
     };
   }
 
@@ -923,12 +888,9 @@ function buildUploadStats(
   const commentCount = serverStats.byKind?.find((entry) => entry.kind === 'comment')?.count
     ?? fallbackCommentCount;
   return {
-    startDate,
-    endDate,
     total: serverStats.total,
     imageCount,
     commentCount,
-    byType: serverStats.byType,
   };
 }
 
@@ -1005,15 +967,6 @@ function toDateInputValue(value: Date): string {
   const month = String(value.getMonth() + 1).padStart(2, '0');
   const day = String(value.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
-}
-
-function formatDateRangeLabel(startDate: Date, endDate: Date): string {
-  const formatter = new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
-  return `${formatter.format(startDate)} - ${formatter.format(endDate)}`;
 }
 
 function initialDuplicateMarker(): string | null {

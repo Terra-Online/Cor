@@ -96,3 +96,10 @@
 .submission-history .sh-controls { gap: 0; }
 .submission-history .sh-decisions label { display: inline-flex; align-items: center; gap: 5px; margin-right: 12px; }
 .submission-history .sh-decisions input { width: auto; min-height: 0; margin: 0; accent-color: var(--accent); }
+
+.submission-reports summary small { margin-inline-start: 8px; font-weight: 400; }
+.report-history-table { padding-bottom: 4px; }
+.report-history-table table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; text-align: left; }
+.report-history-table th, .report-history-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.report-history-table th { color: var(--muted); }
+.report-history-table td small { display: block; }

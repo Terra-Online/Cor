@@ -36,12 +36,13 @@ export function ReviewIcon({ name }: { name: keyof typeof paths }) {
   return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 
-export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maintenance, children }: {
+export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maintenance, inspectorBack, children }: {
   user?: AdminUser;
   view?: WorkspaceView;
   onNavigate?: (view: WorkspaceView) => void;
   toolbar?: ReactNode;
   maintenance?: ReactNode;
+  inspectorBack?: { onClick: () => void; linked: boolean };
   children: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -74,7 +75,15 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
       </aside>
       <div className="workspace-canvas">
         <header className="workspace-bar">
-          <div className="workspace-path"><span>Moderation</span><i aria-hidden="true">/</i><strong>{view ? viewLabels[view] : 'Access'}</strong></div>
+          <nav className="workspace-path" aria-label="Breadcrumb">
+            <span className={inspectorBack ? 'workspace-path-default with-inspector' : 'workspace-path-default'}>
+              <span>Moderation</span><i aria-hidden="true">/</i><strong>{view ? viewLabels[view] : 'Access'}</strong>
+            </span>
+            {inspectorBack && <span className={inspectorBack.linked ? 'workspace-inspector-path linked' : 'workspace-inspector-path'}>
+              <button type="button" onClick={inspectorBack.onClick}>← {inspectorBack.linked ? 'Review queue' : 'Submissions'}</button>
+              <i aria-hidden="true">/</i><strong aria-current="page">Submission</strong>
+            </span>}
+          </nav>
           {toolbar}
         </header>
         {children}
