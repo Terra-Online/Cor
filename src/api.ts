@@ -184,6 +184,7 @@ export type UserRegistrationReport = {
   firstRegistrationDate: string | null;
   lastRegistrationDate: string | null;
   daily: Array<{ date: string; count: number }>;
+  hourly?: Array<{ date: string; hour: number; count: number }>;
   sources: Array<{ source: string; count: number }>;
 };
 

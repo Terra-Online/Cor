@@ -12,7 +12,7 @@ import {
 } from './api';
 import ReportHeader from './ReportHeader';
 import { reportCategoryAsset } from './reportAssets';
-import { BarTrack, DailyChart, DatePeriod, EmptyReport, Metrics, Panel, RangeControl, type Range } from './ReportCharts';
+import { BarTrack, TimeBarChart, DatePeriod, EmptyReport, Metrics, Panel, RangeControl, type Range } from './ReportCharts';
 import { formatReportInteger, useReportLocale, type ReportLocale } from './reportLocale';
 
 type CoverageRow = { key: string; name: string; metric: ImageCoverageMetric };
@@ -358,7 +358,7 @@ function UploadTrend({ items }: { items: ReportModel['dailyUploads'] }) {
       </div>
       <label className="report-checkbox"><input type="checkbox" checked={showRejected} onChange={event => setShowRejected(event.target.checked)} />{copy.showRejected}</label>
     </div>
-    {total === 0 ? <EmptyReport>{labels.noUploads}</EmptyReport> : <DailyChart label={copy.dailyUploads}
+    {total === 0 ? <EmptyReport>{labels.noUploads}</EmptyReport> : <TimeBarChart label={copy.dailyUploads}
       legend={[
         { label: labels.weekdays, color: 'var(--chart-ink)' },
         { label: labels.longWeekend, color: 'var(--chart-orange)' },
@@ -382,7 +382,7 @@ function Reactions({ report }: { report: UgcLikeReport }) {
       [copy.validLikes, report.totalLikes ?? 0], [copy.likedUgc, report.likedSubmissions ?? 0], [copy.users, report.uniqueReactors ?? 0], [copy.commentDislikes, report.commentDislikes ?? 0],
     ]} />
     <Panel title={copy.dailyLikes} controls={<span className="report-note">{copy.daysTotal} · {formatReportInteger(days.reduce((sum, day) => sum + day.imageLikes + day.commentLikes, 0), locale)}</span>}>
-      {report.daily.length === 0 ? <EmptyReport /> : <DailyChart label={copy.likeChart} legend={[{ label: copy.imageLikes, color: 'var(--chart-orange)' }, { label: copy.commentLikes, color: 'var(--chart-gold)' }]} items={days.map(day => ({
+      {report.daily.length === 0 ? <EmptyReport /> : <TimeBarChart label={copy.likeChart} legend={[{ label: copy.imageLikes, color: 'var(--chart-orange)' }, { label: copy.commentLikes, color: 'var(--chart-gold)' }]} items={days.map(day => ({
         date: day.date, count: day.imageLikes, secondary: day.commentLikes,
         description: `${copy.imageLikes} ${formatReportInteger(day.imageLikes, locale)}${copy.separator}${copy.commentLikes} ${formatReportInteger(day.commentLikes, locale)}`,
       }))} />}

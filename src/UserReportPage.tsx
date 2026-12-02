@@ -1,8 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { getUserRegistrationReport, type UserRegistrationReport } from './api';
 import ReportHeader from './ReportHeader';
-import { CountTrend, DatePeriod, Metrics, SharePanel, fillDailyCounts } from './ReportCharts';
-import { useReportLocale, type ReportLocale } from './reportLocale';
+import { CountTrend, DatePeriod, EmptyReport, Metrics, SharePanel, TimeBarChart, fillDailyCounts, type Range } from './ReportCharts';
+import { formatReportInteger, useReportLocale, type ReportLocale } from './reportLocale';
 
 const USER_COPY = {
   'zh-CN': {
@@ -14,6 +14,8 @@ const USER_COPY = {
     today: '今日新增',
     daily: '逐日注册数量',
     sourceShare: '注册来源分布',
+    hourly: '注册时段分布',
+    noHourly: '暂无分时统计数据',
     noRegistrations: '暂无注册数据',
     person: ' 人',
     noSources: '暂无来源数据',
@@ -32,6 +34,8 @@ const USER_COPY = {
     today: '今日新增',
     daily: '每日註冊數量',
     sourceShare: '註冊來源分佈',
+    hourly: '註冊時段分佈',
+    noHourly: '暫無分時統計數據',
     noRegistrations: '暫無註冊數據',
     person: ' 人',
     noSources: '暫無來源數據',
@@ -50,6 +54,8 @@ const USER_COPY = {
     today: 'New today',
     daily: 'Daily Registrations',
     sourceShare: 'Registration Sources',
+    hourly: 'Registrations by Hour',
+    noHourly: 'Hourly data is unavailable',
     noRegistrations: 'No registration data',
     person: ' users',
     noSources: 'No source data',
@@ -73,6 +79,7 @@ export default function UserReportPage() {
 function UserReportContent({ report }: { report: UserRegistrationReport }) {
   const { locale } = useReportLocale();
   const copy = USER_COPY[locale];
+  const [range, setRange] = useState<Range>(90);
   const daily = useMemo(() => fillDailyCounts(report.daily), [report.daily]);
   const colors = ['#d96248', '#1d48bd', '#2f7a58', '#ffc428', '#7b6d8d', '#777777'];
   return <>
@@ -83,11 +90,34 @@ function UserReportContent({ report }: { report: UserRegistrationReport }) {
       [copy.today, daily.at(-1)?.count ?? 0],
     ]} />
     <div className="report-registration-grid">
-      <CountTrend items={daily} title={copy.daily} unit={copy.person} empty={copy.noRegistrations} />
+      <CountTrend items={daily} title={copy.daily} unit={copy.person} empty={copy.noRegistrations} range={range} onRangeChange={setRange} />
       <SharePanel centerValue={report.totalUsers} centerLabel={copy.totalUsers} title={copy.sourceShare} total={report.sources.reduce((sum, item) => sum + item.count, 0)} empty={copy.noSources}
-      items={report.sources.map((item, i) => ({ key: item.source, label: sourceLabel(item.source, locale), count: item.count, color: colors[i % colors.length] }))} />
+        items={report.sources.map((item, i) => ({ key: item.source, label: sourceLabel(item.source, locale), count: item.count, color: colors[i % colors.length] }))}>
+        <RegistrationHours rows={report.hourly} from={range === 'all' ? undefined : daily.slice(-range)[0]?.date} />
+      </SharePanel>
     </div>
   </>;
+}
+
+function RegistrationHours({ rows, from }: { rows: UserRegistrationReport['hourly']; from?: string }) {
+  const { locale } = useReportLocale();
+  const copy = USER_COPY[locale];
+  const counts = Array<number>(24).fill(0);
+  for (const { date, hour, count } of rows ?? []) {
+    if ((!from || date >= from) && Number.isInteger(hour) && hour >= 0 && hour < 24) counts[hour] += count;
+  }
+  const peak = Math.max(...counts);
+  return <section className="registration-hours" aria-label={copy.hourly}>
+    <div className="report-panel-head"><h3>{copy.hourly}</h3><span className="report-note">UTC</span></div>
+    {!rows ? <EmptyReport>{copy.noHourly}</EmptyReport> : peak > 0
+      ? <TimeBarChart hourly label={copy.hourly} barClassName="report-hour-bar" items={counts.map((count, hour) => ({
+        date: String(hour).padStart(2, '0') + ':00',
+        count,
+        highlight: count === peak,
+        description: formatReportInteger(count, locale) + copy.person,
+      }))} />
+      : <EmptyReport>{copy.noRegistrations}</EmptyReport>}
+  </section>;
 }
 
 function sourceLabel(source: string, locale: ReportLocale): string {

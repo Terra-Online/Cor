@@ -1,14 +1,10 @@
-:root {
-  --page-watermark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='240' viewBox='0 0 400 240'%3E%3Ctext x='200' y='120' text-anchor='middle' font-family='sans-serif' font-size='16' font-weight='600' fill='%23858b97' transform='rotate(-25 200 120)'%3EOEM Moderation%3C/text%3E%3C/svg%3E");
-}
-
 body::after,
 .report-dialog[open]::after {
   content: "";
   inset: 0;
   z-index: 10;
-  background-image: var(--page-watermark);
-  background-size: 400px 240px;
+  background-image: var(--page-watermark, none);
+  background-size: 416px 248px;
   opacity: .14;
   pointer-events: none;
 }
@@ -18,5 +14,5 @@ body::after { position: fixed; }
 
 @media (max-width: 600px) {
   body::after,
-  .report-dialog[open]::after { background-size: 290px 174px; }
+  .report-dialog[open]::after { background-size: 300px 179px; }
 }

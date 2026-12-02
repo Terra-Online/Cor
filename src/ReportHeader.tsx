@@ -1,4 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { getSession, type AdminUser } from './api';
+import { useIdentityWatermark } from './useIdentityWatermark';
 import { ReviewIcon } from './ReviewWorkspace';
 import {
   REPORT_LOCALES, REPORT_LOCALE_LABELS, formatReportDate, reportHref, useReportLocale,
@@ -12,12 +14,12 @@ const links = [
 ] as const;
 
 const COPY = {
-  'zh-CN': { reports: '报表', moderation: '审核工作区', images: '影像', users: '用户', translations: '翻译', menu: '工作区导航', language: '选择语言', updated: '更新于', retry: '重试' },
-  'zh-HK': { reports: '報表', moderation: '審核工作區', images: '影像', users: '用戶', translations: '翻譯', menu: '工作區導覽', language: '選擇語言', updated: '更新於', retry: '重試' },
-  en: { reports: 'Reports', moderation: 'Moderation', images: 'Images', users: 'Users', translations: 'Translations', menu: 'Workspace navigation', language: 'Select language', updated: 'Updated', retry: 'Retry' },
+  'zh-CN': { reports: '报表', moderation: '审核工作区', images: '影像', users: '用户', translations: '翻译', menu: '工作区导航', language: '选择语言', updated: '更新于', retry: '重试', sessionRequired: '请先登录 OEM 管理员账户。' },
+  'zh-HK': { reports: '報表', moderation: '審核工作區', images: '影像', users: '用戶', translations: '翻譯', menu: '工作區導覽', language: '選擇語言', updated: '更新於', retry: '重試', sessionRequired: '請先登入 OEM 管理員帳戶。' },
+  en: { reports: 'Reports', moderation: 'Moderation', images: 'Images', users: 'Users', translations: 'Translations', menu: 'Workspace navigation', language: 'Select language', updated: 'Updated', retry: 'Retry', sessionRequired: 'Sign in with an OEM administrator account.' },
 };
 
-type LoadState<T> = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: T };
+type LoadState<T> = { status: 'loading' } | { status: 'error'; message: string; sessionMissing?: boolean } | { status: 'ready'; data: T; user: AdminUser };
 
 export default function ReportHeader<T>({
   active, title, loading, errorTitle, unavailable, load, generatedAt, children,
@@ -38,8 +40,9 @@ export default function ReportHeader<T>({
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' });
   useEffect(() => {
     let current = true;
-    load().then(data => {
-      if (current) setState({ status: 'ready', data });
+    Promise.all([load(), getSession()]).then(([data, user]) => {
+      if (!current) return;
+      setState(user?.uid ? { status: 'ready', data, user } : { status: 'error', message: '', sessionMissing: true });
     }).catch((error: unknown) => {
       if (current) setState({ status: 'error', message: error instanceof Error ? error.message : '' });
     });
@@ -57,6 +60,8 @@ export default function ReportHeader<T>({
       document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
     }
   }, [state.status]);
+
+  useIdentityWatermark(state.status === 'ready' ? state.user : undefined);
 
   const updated = state.status === 'ready' ? generatedAt(state.data) : null;
   return (
@@ -93,7 +98,7 @@ export default function ReportHeader<T>({
           </div>
           {state.status === 'loading' && <p className="report-state" role="status"><span className="report-spinner" aria-hidden="true" />{loading}</p>}
           {state.status === 'error' && <section className="report-state report-failure" role="alert">
-            <h2>{errorTitle}</h2><p>{state.message || unavailable}</p>
+            <h2>{errorTitle}</h2><p>{state.sessionMissing ? copy.sessionRequired : state.message || unavailable}</p>
             <button type="button" onClick={() => { setState({ status: 'loading' }); setAttempt(attempt + 1); }}>{copy.retry}</button>
             <a href="/">{copy.moderation}</a>
           </section>}

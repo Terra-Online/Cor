@@ -72,6 +72,7 @@ it.each([
     'fetch',
     vi.fn(async (input: string) => {
       const url = new URL(input, 'http://localhost');
+      if (url.pathname.endsWith('/auth/v1/session')) return Response.json({ user: { uid: '12345AB', nickname: 'Reviewer', role: 'a' } });
       if (url.pathname.endsWith('/coverage')) {
         const metric = { totalPoints: 3, coveredPoints: 2, missingPoints: 1, imageCount: 4, coverageRate: 2 / 3 };
         return Response.json({

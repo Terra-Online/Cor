@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { AdminUser } from './api';
+import { useIdentityWatermark } from './useIdentityWatermark';
 
 export type WorkspaceView = 'review' | 'reports' | 'duplicates' | 'coverage' | 'orphans';
 
@@ -46,6 +47,7 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
   children: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  useIdentityWatermark(user);
   const name = user?.nickname || user?.email || user?.uid;
   return (
     <div className="app-shell">

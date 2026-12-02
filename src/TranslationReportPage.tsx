@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { getTranslationReport, type TranslationReport } from './api';
 import ReportHeader from './ReportHeader';
-import { BarTrack, chartColors, EmptyReport, Panel, CountTrend, DatePeriod, Metrics, SharePanel, fillDailyCounts } from './ReportCharts';
+import { BarTrack, chartColors, EmptyReport, Panel, CountTrend, DatePeriod, Metrics, SharePanel, fillDailyCounts, type Range } from './ReportCharts';
 import { formatReportInteger, useReportLocale, type ReportLocale } from './reportLocale';
 
 const TRANSLATION_COPY = {
@@ -77,6 +77,7 @@ export default function TranslationReportPage() {
 }
 
 function TranslationReportContent({ report }: { report: TranslationReport }) {
+  const [range, setRange] = useState<Range>(90);
   const { locale } = useReportLocale();
   const copy = TRANSLATION_COPY[locale];
   const daily = useMemo(() => fillDailyCounts(report.daily), [report.daily]);
@@ -92,7 +93,7 @@ function TranslationReportContent({ report }: { report: TranslationReport }) {
       [copy.records, report.totalTranslations], [copy.sourceTexts, report.sourceTexts],
       [copy.lastSevenDays, daily.slice(-7).reduce((sum, item) => sum + item.count, 0)], [copy.glossary, report.glossaryTranslations],
     ]} />
-    <CountTrend items={daily} title={copy.daily} unit={copy.recordUnit} empty={copy.noDaily} />
+    <CountTrend items={daily} title={copy.daily} unit={copy.recordUnit} empty={copy.noDaily} range={range} onRangeChange={setRange} />
     <div className="report-pair">
       <SharePanel title={copy.sourceShare} centerLabel={copy.records} items={languageRows(report.sources)} total={report.totalTranslations} empty={copy.noShare} />
       <SharePanel title={copy.targetShare} centerLabel={copy.records} items={languageRows(report.targets)} total={report.totalTranslations} empty={copy.noShare} />

@@ -14,6 +14,11 @@ const registrations: UserRegistrationReport = {
   firstRegistrationDate: '2026-04-01',
   lastRegistrationDate: '2026-05-31',
   daily: [{ date: '2026-04-01', count: 11 }, { date: '2026-05-31', count: 5 }],
+  hourly: [
+    { date: '2026-04-01', hour: 9, count: 11 },
+    { date: '2026-05-31', hour: 9, count: 3 },
+    { date: '2026-05-31', hour: 22, count: 2 },
+  ],
   sources: [{ source: 'github', count: 9 }, { source: 'google', count: 3 }],
 };
 const translations: TranslationReport = {
@@ -39,7 +44,10 @@ const transport = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('localStorage', jsdom.window.localStorage);
-  vi.stubGlobal('fetch', transport.mockReset());
+  transport.mockReset();
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => url.endsWith('/auth/v1/session')
+    ? Promise.resolve(Response.json({ user: { uid: '12345AB', nickname: 'Review <&> Team', role: 'a' } }))
+    : transport(url, init)));
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(generatedAt));
   host = document.createElement('div');
@@ -101,8 +109,21 @@ it('shows registrations, preserves the selected language in report links, and fi
   expect(github?.querySelector('strong')?.textContent).toBe('9');
   expect(github?.querySelector('small')?.textContent).toBe('75%');
   expect(host.querySelector('main')?.textContent).toMatch(/Range total\s*16/);
+  const hourly = host.querySelector('.registration-hours')!;
+  const bin = (label: string) => hourly.querySelector(`[aria-label="${label}"]`);
+  expect(hourly.querySelectorAll('.report-hour-bar')).toHaveLength(24);
+  expect(bin('09:00 · 14 users')).not.toBeNull();
+  expect(bin('00:00 · 0 users')).not.toBeNull();
+  const watermark = decodeURIComponent(document.body.style.getPropertyValue('--page-watermark'));
+  expect(watermark).toContain('Review &lt;&amp;&gt; Team');
+  expect(watermark).toContain('OEM ID · 12345AB');
+  expect(watermark).toContain('translate(104 62)');
+  expect(watermark).toContain('translate(312 186)');
   await clickButton('30 days');
   expect(host.querySelector('main')?.textContent).toMatch(/Range total\s*5/);
+  expect(bin('09:00 · 3 users')).not.toBeNull();
+  expect(bin('22:00 · 2 users')).not.toBeNull();
+  expect(bin('09:00 · 14 users')).toBeNull();
   expectReportReads('registrations', 1);
 });
 
@@ -128,4 +149,13 @@ it('opens translations in the saved language and recovers from a failed report r
   const flow = [...host.querySelectorAll('li')].find(item => item.textContent?.includes('English · en → Japanese · ja'));
   expect(flow?.textContent).toContain('75%');
   expectReportReads('translations', 2);
+});
+
+it('keeps report data hidden when the OEM session is unavailable', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/auth/v1/session')
+    ? new Response(null, { status: 401 }) : Response.json(registrations)));
+  await mount('/report/users?lang=en', <UserReportPage />);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Sign in with an OEM administrator account.');
+  expect(host.querySelector('.report-metrics')).toBeNull();
+  expect(document.body.style.getPropertyValue('--page-watermark')).toBe('');
 });

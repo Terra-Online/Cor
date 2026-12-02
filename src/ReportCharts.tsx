@@ -37,11 +37,11 @@ export const chartColors = [
   '#777777', '#47763c', '#b16e2f', '#455c91', '#866a35', '#5f4776', '#3f7770',
 ];
 
-export function SharePanel({ title, items, total, centerValue = total, centerLabel, empty }: {
-  title: string; items: ShareRow[]; total: number; centerValue?: number; centerLabel: string; empty: string;
+export function SharePanel({ title, items, total, centerValue = total, centerLabel, empty, children }: {
+  title: string; items: ShareRow[]; total: number; centerValue?: number; centerLabel: string; empty: string; children?: ReactNode;
 }) {
   const { locale } = useReportLocale();
-  if (!total || !items.length) return <Panel title={title}><EmptyReport>{empty}</EmptyReport></Panel>;
+  if (!total || !items.length) return <Panel title={title}><EmptyReport>{empty}</EmptyReport>{children}</Panel>;
 
   let end = 0;
   const stops = items.map(item => {
@@ -66,6 +66,7 @@ export function SharePanel({ title, items, total, centerValue = total, centerLab
         </li>)}
       </ul>
     </div>
+    {children}
   </Panel>;
 }
 
@@ -105,22 +106,24 @@ export function RangeControl({ range, onChange, options = standardRanges }: { ra
   </div>;
 }
 
-export type ChartDay = { date: string; count: number; secondary?: number; highlight?: boolean; description: string };
+type ChartBucket = { date: string; count: number; secondary?: number; highlight?: boolean; description: string };
 
-export function DailyChart({ items, label, empty, barClassName = '', legend }: { items: ChartDay[]; label: string; empty?: string; barClassName?: string; legend?: { label: string; color: string }[] }) {
+export function TimeBarChart({ items, label, empty, barClassName = '', legend, hourly = false }: {
+  items: ChartBucket[]; label: string; empty?: string; barClassName?: string; legend?: { label: string; color: string }[]; hourly?: boolean;
+}) {
   const { locale } = useReportLocale();
   const scroll = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState('');
-  const active = items.find(item => item.date === selected) ?? items.at(-1);
+  const active = items.find(item => item.date === selected) ?? (hourly ? items.find(item => item.highlight) : undefined) ?? items.at(-1);
   useEffect(() => {
     if (scroll.current) scroll.current.scrollLeft = scroll.current.scrollWidth;
   }, [items.length]);
   if (!active) return <EmptyReport>{empty}</EmptyReport>;
   const maximum = Math.max(1, ...items.map(item => item.count + (item.secondary ?? 0)));
-  const labelDate = (value: string) => formatReportDate(value, locale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const labelTime = (value: string) => hourly ? value : formatReportDate(value, locale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
   return <div className="report-chart" role="group" aria-label={label}>
     {legend && <div className="report-legend">{legend.map(({ label, color }) => <span key={label}><i style={{ background: color }} />{label}</span>)}</div>}
-    <div className="report-chart-readout"><time dateTime={active.date}>{labelDate(active.date)}</time><span>{active.description}</span></div>
+    <div className="report-chart-readout"><time dateTime={active.date}>{labelTime(active.date)}</time><span>{active.description}</span></div>
     <div className="report-chart-grid">
       <div className="report-y-axis" aria-hidden="true"><span>{formatReportInteger(maximum, locale)}</span><span>{(maximum / 2).toLocaleString(locale)}</span><span>0</span></div>
       <div className="report-chart-scroll" ref={scroll}>
@@ -143,26 +146,32 @@ export function DailyChart({ items, label, empty, barClassName = '', legend }: {
               </button>
             ))}
           </div>
-          <div className="report-x-axis" aria-hidden="true"><span>{labelDate(items[0].date)}</span>
-            {items.length > 2 && <span>{labelDate(items[Math.floor((items.length - 1) / 2)].date)}</span>}
-            {items.length > 1 && <span>{labelDate(items[items.length - 1].date)}</span>}</div>
+          <div className="report-x-axis" aria-hidden="true">{hourly
+            ? [0, 6, 12, 18, 23].map(hour => <span key={hour}>{items[hour].date}</span>)
+            : <>
+              <span>{labelTime(items[0].date)}</span>
+              {items.length > 2 && <span>{labelTime(items[Math.floor((items.length - 1) / 2)].date)}</span>}
+              {items.length > 1 && <span>{labelTime(items[items.length - 1].date)}</span>}
+            </>}
+          </div>
         </div>
       </div>
     </div>
   </div>;
 }
 
-export function CountTrend({ items, title, unit, empty }: { items: DailyCount[]; title: string; unit: string; empty: string }) {
+export function CountTrend({ items, title, unit, empty, range, onRangeChange }: {
+  items: DailyCount[]; title: string; unit: string; empty: string; range: Range; onRangeChange: (range: Range) => void;
+}) {
   const { locale } = useReportLocale();
   const copy = COPY[locale];
-  const [range, setRange] = useState<Range>(90);
   const visible = range === 'all' ? items : items.slice(-range);
-  return <Panel title={title} controls={<RangeControl range={range} onChange={setRange} />}>
+  return <Panel title={title} controls={<RangeControl range={range} onChange={onRangeChange} />}>
     {visible.length > 0 && <div className="report-summary">
       <span>{copy.total} <b>{formatReportInteger(visible.reduce((sum, item) => sum + item.count, 0), locale)}</b></span>
       <span>{copy.peak} <b>{formatReportInteger(Math.max(...visible.map(item => item.count)), locale)}</b></span>
     </div>}
-    <DailyChart
+    <TimeBarChart
       label={title}
       empty={empty}
       legend={[{ label: copy.week, color: 'var(--series)' }, { label: copy.sunday, color: 'var(--highlight)' }]}
