@@ -1,8 +1,6 @@
 .submission-history {
   min-width: 0;
-  display: grid;
-  gap: .65rem;
-  padding-block: .9rem .25rem;
+  padding: 0;
   border-top: 1px solid #dedee5;
   color: #272832;
   font-size: .82rem;
@@ -29,7 +27,7 @@
 .submission-history textarea {
   min-height: 30px;
   border: 1px solid #d8d9df;
-  border-radius: 5px;
+  border-radius: 0;
   color: inherit;
   background: #fff;
   font: inherit;
@@ -44,7 +42,7 @@
 
 .submission-history .sh-list {
   display: grid;
-  gap: .4rem;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -85,9 +83,16 @@
   gap: .5rem;
   padding: .65rem;
   border: 1px solid #dcdce6;
-  border-radius: 6px;
+  border-radius: 0;
   background: #f8f8fb;
 }
 .submission-history label { display: grid; gap: .2rem; font-size: .78rem; }
 .submission-history textarea, .submission-history input, .submission-history select { width: 100%; min-width: 0; }
 .submission-history button[type="submit"]:not(:disabled) { color: #fff; background: #504daa; border-color: #504daa; }
+
+.submission-history > :not(summary) { margin-inline: 16px; }
+.submission-history > .sh-controls { gap: 0; margin-bottom: 6px; }
+.submission-history .sh-controls > button + button { border-left-width: 0; }
+.submission-history .sh-controls { gap: 0; }
+.submission-history .sh-decisions label { display: inline-flex; align-items: center; gap: 5px; margin-right: 12px; }
+.submission-history .sh-decisions input { width: auto; min-height: 0; margin: 0; accent-color: var(--accent); }

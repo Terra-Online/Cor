@@ -52,13 +52,17 @@ async function click(label: string) {
   const button = [...host.querySelectorAll('button')].find(element => element.textContent?.startsWith(label));
   expect(button, label).toBeDefined();
   expect(button!.disabled, label).toBe(false);
-  await act(async () => button!.click());
+  await act(async () => {
+    const disclosure = button!.closest('details:not([open])');
+    if (disclosure) disclosure.querySelector('summary')!.click();
+    button!.click();
+  });
 }
-async function change(selector: 'select' | 'input' | 'textarea', value: string) {
+async function change(selector: 'input:not([type=radio])' | 'textarea', value: string) {
   const field = host.querySelector(selector)!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, value);
-    field.dispatchEvent(new Event(selector === 'select' ? 'change' : 'input', { bubbles: true }));
+    field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
 const writes = () => fetcher.mock.calls.filter(([, options]) => options?.method);
@@ -110,8 +114,8 @@ it('paginates versions, binds corrections to the inspected review, and discards 
     await click('v1 · A');
     expect(host.querySelector('a')?.getAttribute('href')).toMatch(/\/item\/snapshots\/A\/file$/);
     await click('Correct review');
-    await change('select', 'rejected');
-    await change('input', '  audit note  ');
+    await act(async () => host.querySelector<HTMLInputElement>('input[value="rejected"]')!.click());
+    await change('input:not([type=radio])', '  audit note  ');
     await click('Save correction');
   }
   await inspectAndCorrect();

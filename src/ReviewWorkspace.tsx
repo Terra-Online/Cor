@@ -36,11 +36,12 @@ export function ReviewIcon({ name }: { name: keyof typeof paths }) {
   return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 
-export default function ReviewWorkspace({ user, view, onNavigate, toolbar, children }: {
+export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maintenance, children }: {
   user?: AdminUser;
   view?: WorkspaceView;
   onNavigate?: (view: WorkspaceView) => void;
   toolbar?: ReactNode;
+  maintenance?: ReactNode;
   children: ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -66,6 +67,7 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, child
             <h2>Reports</h2>
             {reportLinks.map(link => <a key={link.href} href={link.href}><ReviewIcon name={link.icon} />{link.label}</a>)}
           </nav>
+          {maintenance && <div className="workspace-maintenance">{maintenance}</div>}
         </div>
         <div className="workspace-account">
           <span className="account-avatar" aria-hidden="true">{name ? name.charAt(0).toUpperCase() : <ReviewIcon name="lock" />}</span>

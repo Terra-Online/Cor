@@ -154,9 +154,12 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
       {mode === 'review' ? <>
         <strong>Correct {versionLabel(snapshot)}</strong>
         <small>Current decision · {statuses[snapshot.reviewStatus]} · Review version {snapshot.reviewVersion}</small>
-        <label>New decision<select required value={decision} onChange={event => setDecision(event.target.value as Decision)}>
-          <option value="">Select a decision</option><option value="approved">Approve</option><option value="rejected">Reject</option>
-        </select></label>
+        <fieldset className="sh-decisions"><legend>New decision</legend>
+          {(['approved', 'rejected'] as const).map(value => <label key={value}>
+            <input type="radio" name="correctionDecision" checked={decision === value} value={value} onChange={() => setDecision(value)} />
+            {value === 'approved' ? 'Approve' : 'Reject'}
+          </label>)}
+        </fieldset>
       </> : <>
         <strong>Append to {versionLabel(baseline)}</strong>
         {mode === 'reuse' ? <small>Reuse content from · {versionLabel(snapshot)}</small> :
@@ -259,8 +262,8 @@ function Inspector({ item, onRefresh }: Props) {
   // Invalidate inspected data when external queue actions change this submission.
   const versionKey = JSON.stringify([generation, item.frontier.snapshotId, item.frontier.reviewStatus, item.frontier.reviewVersion,
     item.latestReviewAudit?.id, item.lifecycleVersion, item.updatedAt, item.flagCount]);
-  return <section className="submission-history" lang="en" aria-label="Submission history">
-    <h3>Submission history</h3>
+  return <details className="submission-history" lang="en" aria-label="Submission history">
+    <summary>Submission history</summary>
     <div className="sh-controls" role="group" aria-label="History views">
       {(Object.keys(panels) as Panel[]).map(key =>
         <button type="button" key={key} aria-expanded={panel === key} aria-controls={regionId} disabled={busy}
@@ -273,7 +276,7 @@ function Inspector({ item, onRefresh }: Props) {
       {panel && !busy && !refreshError && (panel === 'versions' ? <Versions item={item} write={write} /> :
         <EventHistory key={panel} id={item.id} reports={panel === 'reports'} />)}
     </div>
-  </section>;
+  </details>;
 }
 
 export default function SubmissionHistory(props: Props) {

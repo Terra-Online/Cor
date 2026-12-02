@@ -62,6 +62,8 @@ async function click(text: string) {
   const button = [...host.querySelectorAll('button')].find((b) => b.textContent === text);
   expect(button, text).toBeTruthy();
   await act(async () => {
+    const closed = button!.closest('details:not([open])');
+    if (closed) closed.querySelector('summary')!.click();
     button!.click();
   });
   await flush();
@@ -133,7 +135,7 @@ it('settles a partial bulk failure before refreshing once and never replays succ
           finish = resolve;
         });
   await mount();
-  await click('Select All');
+  await act(async () => host.querySelector<HTMLInputElement>('[aria-label="Select all visible submissions"]')!.click());
   const before = reads.length;
   await click('Approve selected');
   expect(reads).toHaveLength(before);
@@ -334,4 +336,25 @@ it('requires a fresh read after a failed conflict refresh instead of offering st
   await click('Approve');
   expect(host.textContent).toContain('Queue refresh failed');
   expect(host.querySelector('.inspector')!.textContent).not.toContain('Approve');
+});
+
+it('keeps an inspector note separate from a batch decision on other rows', async () => {
+  rows = [row('one'), row('two')];
+  await mount();
+  async function typeNote(selector: string, text: string) {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  await typeNote('.inspector .decision-note input', 'Only for one');
+  await act(async () => host.querySelector<HTMLInputElement>('[aria-label="Select comment two"]')!.click());
+  expect(host.querySelector<HTMLInputElement>('.queue-controls input')!.indeterminate).toBe(true);
+  await typeNote('.state-actions .decision-note input', 'Batch reason');
+  await click('Reject selected');
+  await click('Approve');
+  expect(requests.map(({ url, body }) => [url.pathname.split('/').at(-2), body.note])).toEqual([
+    ['two', 'Batch reason'], ['one', 'Only for one'],
+  ]);
 });

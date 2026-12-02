@@ -28,6 +28,7 @@ import {
 } from './api';
 import ImageCoverageView, { type CoverageRegionFilter } from './ImageCoverageView';
 import OrphanImagesView from './OrphanImagesView';
+import ModerationActions, { actionLabel } from './ModerationActions';
 import SubmissionHistory from './SubmissionHistory';
 import ReviewWorkspace, { ReviewIcon, type WorkspaceView } from './ReviewWorkspace';
 import './styles.css';
@@ -101,7 +102,6 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobileInspector, setMobileInspector] = useState(Boolean(submissionId));
   const requestSequence = useRef(0);
-  const [noteDraft, setNoteDraft] = useState({ id: '', text: '' });
   const [signInBusy, setSignInBusy] = useState(false);
   const [imagePreview, setImagePreview] = useState<{ path: string; url: string } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -140,7 +140,6 @@ export default function App() {
     () => visibleItems.find((item) => item.id === selectedId) ?? visibleItems[0] ?? null,
     [visibleItems, selectedId],
   );
-  const note = noteDraft.id === selected?.id ? noteDraft.text : '';
   const selectedVisibleItems = useMemo(
     () => visibleItems.filter((item) => selectedIds.includes(item.id)),
     [selectedIds, visibleItems],
@@ -237,7 +236,6 @@ export default function App() {
     setSelectedId(null);
     setSelectedIds([]);
     setServerStats(null);
-    setNoteDraft({ id: '', text: '' });
     setError(null);
   };
 
@@ -420,25 +418,27 @@ export default function App() {
     };
   }, [frontierImagePath]);
 
-  const decide = useCallback(async (item: PendingSubmission, action: ActionName) => {
+  const decide = useCallback(async (item: PendingSubmission, action: ActionName, note: string) => {
     // Capture primitive command fields synchronously at the click, before any await.
     const command = captureAction(item, action, note);
     setBusyAction({ id: item.id, action });
     setError(null);
     let message: string;
+    let completed = false;
     try {
       const result = await performModerationAction(item.id, command);
+      completed = true;
       message = `${actionLabel(action)}: ${result.outcome}.`;
-      setNoteDraft(current => current.id === item.id ? { id: '', text: '' } : current);
     } catch (err) {
       message = actionError(err);
     }
     const refreshed = await refresh(true);
     setError(refreshed ? message : `${message} Queue refresh failed. Refresh before another action.`);
     setBusyAction(null);
-  }, [note, refresh]);
+    return completed;
+  }, [refresh]);
 
-  const updateMany = useCallback(async (targets: PendingSubmission[], action: ActionName) => {
+  const updateMany = useCallback(async (targets: PendingSubmission[], action: ActionName, note: string) => {
     const commands = targets.filter(item => availableActions(item).includes(action))
       .map(item => ({ id: item.id, command: captureAction(item, action, note) }));
     if (commands.length === 0) return;
@@ -455,12 +455,11 @@ export default function App() {
         failures.push(`${commands[index].id}: ${actionError(result.reason)}`);
       }
     });
-    setNoteDraft({ id: '', text: '' });
     setSelectedIds([]);
     const refreshed = await refresh(true);
     setError(`Batch settled: ${committed} committed, ${noOp} unchanged, ${conflicts} conflicts, ${failed} failed. ${failures.join(' ')}${refreshed ? '' : ' Queue refresh failed. Refresh before another action.'}`);
     setBusyAction(null);
-  }, [note, refresh]);
+  }, [refresh]);
 
   const archiveTestImageSubmissions = useCallback(async () => {
     setLoading(true);
@@ -498,27 +497,6 @@ export default function App() {
     }
   }, [refresh]);
 
-  const sendCurrentToAi = useCallback(async () => {
-    if (!selected || !availableActions(selected).includes('send_to_manual')) {
-      setError('Current item is not pending_openai.');
-      return;
-    }
-
-    setLoading(true);
-    setBusyAction({ id: '__ai__', action: 'ai' });
-    setError(null);
-    try {
-      const processed = await runModerationSelected([selected.id]);
-      await refresh(true);
-      setError(`Sent current item to AI review, processed ${processed}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send current item to AI review.');
-    } finally {
-      setBusyAction(null);
-      setLoading(false);
-    }
-  }, [refresh, selected]);
-
   const signIn = useCallback(async () => {
     setSignInBusy(true);
     setError(null);
@@ -531,13 +509,9 @@ export default function App() {
     }
   }, []);
 
-  const stateActions = renderStateActions({
-    selectedVisibleItems,
-    loading: loading || Boolean(busyAction),
-    updateMany,
-    sendSelectedToAi,
-    aiBusy: busyAction?.id === '__ai__',
-  });
+  const bulkActions = new Set(selectedVisibleItems.flatMap(availableActions));
+  bulkActions.delete('restore');
+  const inspectedActions = selected ? availableActions(selected) : [];
   const activeViewLoading = activeView === 'review'
     ? loading
     : activeView === 'duplicates'
@@ -598,9 +572,10 @@ export default function App() {
   return (
     <ReviewWorkspace
       user={access.user} view={view} onNavigate={navigate}
+      maintenance={view === 'review' && !submissionId && <button type="button" disabled={loading || Boolean(busyAction)}
+        onClick={() => void archiveTestImageSubmissions()}>Archive _test images</button>}
       toolbar={<div className="workspace-tools">
         <button type="button" onClick={refreshActiveView} disabled={activeViewLoading} aria-label="Refresh"><ReviewIcon name="refresh" />Refresh</button>
-        <button type="button" onClick={() => void archiveTestImageSubmissions()} disabled={loading || Boolean(busyAction)}>Archive _test</button>
       </div>}
     >
       {error && <div className="notice" role="status">{error}</div>}
@@ -619,31 +594,33 @@ export default function App() {
               <h1>Review queue</h1>
               <p>{formatDateRangeLabel(uploadStats.startDate, uploadStats.endDate)} · Loaded {items.length} of {uploadStats.total}{uploadStats.total > resultLimit ? `, capped at ${resultLimit}` : ''}</p>
             </div>
-            <div className="date-tabs" role="group" aria-label="Date range">
-              {DATE_RANGE_PRESETS.map(preset => <button type="button" key={preset.value} aria-pressed={dateRangePreset === preset.value}
-                onClick={() => setDateRangePreset(preset.value)}>{preset.label}</button>)}
+            <dl className="queue-metrics" aria-label="Uploads in date range">
+              <div><dt>Total uploads</dt><dd>{uploadStats.total.toLocaleString()}</dd></div>
+              <div><dt>Images</dt><dd>{uploadStats.imageCount.toLocaleString()}</dd></div>
+              <div><dt>Comments</dt><dd>{uploadStats.commentCount.toLocaleString()}</dd></div>
+            </dl>
+          </div>
+          <details className="queue-filters">
+            <summary><strong>Filters</strong><span>{DATE_RANGE_PRESETS.find(preset => preset.value === dateRangePreset)?.label} · {statusFilter === 'all' ? 'All statuses' : statusLabel(statusFilter)} · {commentsOnly ? 'Comments only' : 'All submissions'}</span></summary>
+            <div className="filter-fields">
+              <fieldset><legend>Date range</legend>{DATE_RANGE_PRESETS.map(preset => <label key={preset.value}>
+                <input type="radio" name="range" checked={dateRangePreset === preset.value} onChange={() => setDateRangePreset(preset.value)} />{preset.label}
+              </label>)}</fieldset>
+              {dateRangePreset === 'custom' && <div className="date-inputs">
+                <label>From <input type="date" value={customDateRange.start} onChange={event => setCustomDateRange(current => ({ ...current, start: event.target.value }))} /></label>
+                <label>To <input type="date" value={customDateRange.end} onChange={event => setCustomDateRange(current => ({ ...current, end: event.target.value }))} /></label>
+              </div>}
+              <fieldset><legend>Status</legend>{(['all', ...MODERATION_STATUSES] as const).map(status => <label key={status}>
+                <input type="radio" name="status" checked={statusFilter === status} onChange={() => setStatusFilter(status)} />
+                {status === 'all' ? 'All statuses' : statusLabel(status)} <small>{status === 'all' ? uploadStats.total : statusCounts[status]}</small>
+              </label>)}</fieldset>
+              <label className="comment-filter"><input type="checkbox" checked={commentsOnly} onChange={event => setCommentsOnly(event.target.checked)} />Comments only</label>
             </div>
-          </div>
-          {dateRangePreset === 'custom' && <div className="date-inputs">
-            <label>From <input type="date" value={customDateRange.start} onChange={event => setCustomDateRange(current => ({ ...current, start: event.target.value }))} /></label>
-            <label>To <input type="date" value={customDateRange.end} onChange={event => setCustomDateRange(current => ({ ...current, end: event.target.value }))} /></label>
+          </details>
+          {uploadStats.byType.length > 0 && <div className="type-breakdown">
+            <strong>By POI type</strong><dl aria-label="Uploads by POI type">{uploadStats.byType.map(entry =>
+              <div key={entry.type}><dt>{entry.type}</dt><dd>{entry.count.toLocaleString()}</dd></div>)}</dl>
           </div>}
-          <div className="queue-filters">
-            <label>Status <select value={statusFilter} onChange={event => setStatusFilter(event.target.value as typeof statusFilter)}>
-              <option value="all">All statuses ({uploadStats.total})</option>
-              {MODERATION_STATUSES.map(status => <option key={status} value={status}>{statusLabel(status)} ({statusCounts[status]})</option>)}
-            </select></label>
-            <label className="comment-filter"><input type="checkbox" checked={commentsOnly} onChange={event => setCommentsOnly(event.target.checked)} />Comments only</label>
-            <details className="upload-details">
-              <summary>Upload counts</summary>
-              <div className="stats-breakdown">
-                <dl><div><dt>Total</dt><dd>{uploadStats.total}</dd></div>
-                  <div><dt>Images</dt><dd>{uploadStats.imageCount}</dd></div>
-                  <div><dt>Comments</dt><dd>{uploadStats.commentCount}</dd></div></dl>
-                {uploadStats.byType.length > 0 && <dl>{uploadStats.byType.map(entry => <div key={entry.type}><dt>{entry.type}</dt><dd>{entry.count}</dd></div>)}</dl>}
-              </div>
-            </details>
-          </div>
         </section>
       ) : activeView === 'duplicates' ? (
         <section className="duplicate-summary-panel">
@@ -662,16 +639,21 @@ export default function App() {
           <button type="button" disabled={loading || Boolean(busyAction) || reportNextOffset === null} onClick={() => { if (reportNextOffset !== null) void refresh(false, reportNextOffset); }}>Next report page</button>
         </div>
       </section>}
-      {activeView === 'review' && selectedVisibleItems.length > 0 && <section className="state-actions" aria-label="Bulk actions">
-        <strong>{selectedVisibleItems.length} selected</strong>{stateActions}
-      </section>}
       {activeView === 'review' ? <main className={mobileInspector && selected ? 'review-layout show-inspector' : 'review-layout'}>
         <section className="queue" aria-label="Submission list">
           <div className="queue-controls">
+            <input type="checkbox" aria-label="Select all visible submissions" disabled={!visibleItems.length}
+              checked={visibleItems.length > 0 && selectedVisibleItems.length === visibleItems.length}
+              ref={input => { if (input) input.indeterminate = selectedVisibleItems.length > 0 && selectedVisibleItems.length < visibleItems.length; }}
+              onChange={event => event.target.checked ? selectVisible() : clearVisibleSelection()} />
             <h2>Submissions <span>{visibleItems.length}</span></h2>
-            <button type="button" onClick={selectVisible} disabled={visibleItems.length === 0}>Select All</button>
-            {selectedVisibleItems.length > 0 && <button type="button" onClick={clearVisibleSelection}>Clear Selection</button>}
           </div>
+          {selectedVisibleItems.length > 0 && <section className="state-actions" aria-label="Bulk actions">
+            <h3>{selectedVisibleItems.length} selected</h3>
+            {bulkActions.size > 0 ? <ModerationActions bulk actions={[...bulkActions]} busy={loading || Boolean(busyAction)}
+              onAction={(action, note) => action === 'ai' ? sendSelectedToAi(selectedVisibleItems) : updateMany(selectedVisibleItems, action, note)} />
+              : <p>No bulk actions available.</p>}
+          </section>}
           {visibleItems.length === 0 ? <div className="empty">{loading ? 'Loading queue…' : 'No submissions match this view.'}</div> :
             [{ name: 'Pending OpenAI', items: pendingOpenAiItems }, { name: 'Manual queue', items: manualQueueItems }, { name: 'Reviewed', items: reviewedItems }].map(group =>
               group.items.length > 0 && <section className="queue-group" key={group.name}>
@@ -684,8 +666,8 @@ export default function App() {
                       setMobileInspector(true);
                     }}>
                       <span className="queue-title"><ReviewIcon name={item.kind} /><strong>{item.frontier.content || formatItemTitle(item)}</strong></span>
-                      <span className="queue-line">{formatItemTitle(item)} · {item.submitter?.nickname || item.submitter?.publicUid || item.userId}</span>
-                      <span className="queue-status">{statusLabel(item.status)}{item.flagCount > 0 && <small>{item.flagCount} {item.flagCount === 1 ? 'flag' : 'flags'}</small>}</span>
+                      <span className="queue-meta"><span className="queue-line">{formatItemTitle(item)} · {item.submitter?.nickname || item.submitter?.publicUid || item.userId}</span>
+                      <span className="queue-status">{statusLabel(item.status)}{item.flagCount > 0 && <small>{item.flagCount} {item.flagCount === 1 ? 'flag' : 'flags'}</small>}</span></span>
                     </button>
                   </div>
                 ))}
@@ -700,70 +682,15 @@ export default function App() {
                 <div><span className="section-label">Submission details</span><h2>{formatItemTitle(selected)}</h2></div>
                 <a href={submissionShareUrl(selected)} target="_blank" rel="noreferrer">Open {selected.kind} ↗</a>
               </div>
-              <section className="snapshot-section">
-                <h3><ReviewIcon name={selected.kind} />Frontier {selected.kind}</h3>
-                <dl className="snapshot-facts">
-                  <div><dt>Frontier snapshot</dt><dd>{selected.frontier.snapshotId}</dd></div>
-                  <div><dt>Review status</dt><dd>{selected.frontier.reviewStatus}</dd></div>
-                </dl>
-                {selected.kind === 'image' ? (
-                  <div className="image-frame">
-                    {imagePreview && imagePreview.path === frontierImagePath ? (
-                      <img src={imagePreview.url} alt={selected.frontier.content || selected.poiType} />
-                    ) : (
-                      <div className="image-placeholder">{imageError ?? 'Loading image...'}</div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="text-frame">
-                    <p>{selected.frontier.content || 'No text content returned.'}</p>
-                  </div>
-                )}
-                {selected.kind === 'image' && selected.frontier.content && <p className="content">{selected.frontier.content}</p>}
-              </section>
-              <section className="snapshot-section">
-                <h3>Currently public</h3>
-                {selected.publicSnapshot ? <>
-                  <p className="snapshot-meta">Snapshot {selected.publicSnapshot.snapshotId} / {selected.publicSnapshot.reviewStatus}</p>
-                  {selected.publicSnapshot.content && <p>{selected.publicSnapshot.content}</p>}
-                  {selected.publicSnapshot.filePath && <PublicSnapshotImage filePath={selected.publicSnapshot.filePath} />}
-                  <p className="snapshot-meta">{selected.publicSnapshot.snapshotId === selected.frontier.snapshotId ? 'Same version as frontier.' : 'Public content differs from the frontier under inspection.'}</p>
-                </> : <p>Hidden: no currently public version.</p>}
-              </section>
-              <section className="action-section">
-                <h3>Moderation</h3>
-                {selected.authorDeletedAt && <p className="snapshot-meta">Deleted by author · {formatAuditTime(selected.authorDeletedAt)}</p>}
-                {selected.adminDeletedAt && <p className="snapshot-meta">Disabled by {selected.adminDeletedBy || 'admin'} · {formatAuditTime(selected.adminDeletedAt)}</p>}
-                {selected.latestReviewAudit?.note && <p className="note">Latest note · {selected.latestReviewAudit.note}</p>}
-                <textarea
-                  value={note}
-                  onChange={(event) => setNoteDraft({ id: selected.id, text: event.target.value })}
-                  aria-label="Moderator note"
-                  placeholder="Moderator note"
-                />
-                <div className="actions">
-                  {availableActions(selected).includes('send_to_manual') && (
-                    <button
-                      type="button"
-                      onClick={() => void sendCurrentToAi()}
-                      disabled={loading || Boolean(busyAction)}
-                    >
-                      {busyAction?.id === '__ai__' ? 'Sending to AI...' : 'Send to AI Review'}
-                    </button>
-                  )}
-                  {availableActions(selected).map((action) => (
-                    <button
-                      key={action}
-                      type="button"
-                      className={action === 'approve' ? 'approve' : action === 'reject' || action === 'disable' ? 'reject' : undefined}
-                      onClick={() => void decide(selected, action)}
-                      disabled={loading || Boolean(busyAction)}
-                    >
-                      {busyAction?.id === selected.id && busyAction.action === action ? 'Working...' : actionLabel(action)}
-                    </button>
-                  ))}
-                </div>
-              </section>
+              <dl className="snapshot-facts">
+                <div><dt>Submitted by</dt><dd>{selected.submitter?.nickname || selected.submitter?.publicUid || selected.userId}</dd></div>
+                <div><dt>Flags</dt><dd>{formatFlagCount(selected.flagCount)}</dd></div>
+                <div><dt>Frontier snapshot</dt><dd>{selected.frontier.snapshotId}</dd></div>
+                <div><dt>Review status</dt><dd>{selected.frontier.reviewStatus}</dd></div>
+              </dl>
+              {selected.authorDeletedAt && <p className="snapshot-meta">Deleted by author · {formatAuditTime(selected.authorDeletedAt)}</p>}
+              {selected.adminDeletedAt && <p className="snapshot-meta">Disabled by {selected.adminDeletedBy || 'admin'} · {formatAuditTime(selected.adminDeletedAt)}</p>}
+              {selected.latestReviewAudit?.note && <p className="note">Latest note · {selected.latestReviewAudit.note}</p>}
               <details className="submission-properties">
                 <summary>Properties</summary>
                 <div className="meta-grid">
@@ -793,6 +720,40 @@ export default function App() {
                   <div><span>Updated</span><strong>{formatAuditTime(selected.updatedAt)}</strong></div>
                 </div>
               </details>
+              <div className="snapshot-comparison" aria-label="Submission content" role="group">
+                <section className="snapshot-section">
+                  <h3><ReviewIcon name={selected.kind} />Frontier {selected.kind}</h3>
+                  {selected.kind === 'image' ? (
+                    <div className="image-frame">
+                      {imagePreview && imagePreview.path === frontierImagePath ? (
+                        <img src={imagePreview.url} alt={selected.frontier.content || selected.poiType} />
+                      ) : (
+                        <div className="image-placeholder">{imageError ?? 'Loading image...'}</div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-frame">
+                      <p>{selected.frontier.content || 'No text content returned.'}</p>
+                    </div>
+                  )}
+                  {selected.kind === 'image' && selected.frontier.content && <p className="content">{selected.frontier.content}</p>}
+                </section>
+                <section className="snapshot-section">
+                  <h3>Currently public</h3>
+                  {selected.publicSnapshot ? <>
+                    <p className="snapshot-meta">Snapshot {selected.publicSnapshot.snapshotId} / {selected.publicSnapshot.reviewStatus}</p>
+                    {selected.publicSnapshot.content && <p>{selected.publicSnapshot.content}</p>}
+                    {selected.publicSnapshot.filePath && <PublicSnapshotImage filePath={selected.publicSnapshot.filePath} />}
+                    <p className="snapshot-meta">{selected.publicSnapshot.snapshotId === selected.frontier.snapshotId ? 'Same version as frontier.' : 'Public content differs from the frontier under inspection.'}</p>
+                  </> : <p>Hidden: no currently public version.</p>}
+                </section>
+              </div>
+              {inspectedActions.length > 0 && <section className="action-section" aria-label="Submission actions">
+                <h3>Submission actions</h3>
+                <ModerationActions key={JSON.stringify([selected.id, selected.frontier.snapshotId, selected.frontier.reviewStatus, selected.lifecycleVersion, selected.flagCount])}
+                  actions={inspectedActions} busy={loading || Boolean(busyAction)}
+                  onAction={(action, note) => action === 'ai' ? sendSelectedToAi([selected]) : decide(selected, action, note)} />
+              </section>}
               <SubmissionHistory item={selected} onRefresh={refreshInspector} />
             </>
           ) : (
@@ -1100,24 +1061,6 @@ function statusLabel(status: ModerationStatus): string {
   return status.replace(/_/g, ' ');
 }
 
-type StateActionContext = {
-  selectedVisibleItems: PendingSubmission[];
-  loading: boolean;
-  updateMany: (targets: PendingSubmission[], action: ActionName) => Promise<void>;
-  sendSelectedToAi: (targets: PendingSubmission[]) => Promise<void>;
-  aiBusy: boolean;
-};
-function renderStateActions({ selectedVisibleItems, loading, updateMany, sendSelectedToAi, aiBusy }: StateActionContext): React.ReactNode {
-  const disabled = loading || aiBusy || selectedVisibleItems.length === 0;
-  const actions: ActionName[] = ['approve', 'reject', 'send_to_manual', 'disable', 'clear_flags'];
-  return <>
-    <button type="button" disabled={disabled || !selectedVisibleItems.some(item => availableActions(item).includes('send_to_manual'))} onClick={() => void sendSelectedToAi(selectedVisibleItems)}>Send Selected to AI Review</button>
-    {actions.map(action => <button type="button" key={action} disabled={disabled || !selectedVisibleItems.some(item => availableActions(item).includes(action))} onClick={() => void updateMany(selectedVisibleItems, action)}>{actionLabel(action)} selected</button>)}
-  </>;
-}
-function actionLabel(action: ActionName): string {
-  return { approve: 'Approve', reject: 'Reject', send_to_manual: 'Send to manual', disable: 'Disable submission', restore: 'Restore submission', clear_flags: 'Clear flags' }[action];
-}
 function PublicSnapshotImage({ filePath }: { filePath: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

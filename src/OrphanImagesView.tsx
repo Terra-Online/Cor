@@ -29,9 +29,7 @@ export default function OrphanImagesView({ report, loading, onRefresh }: OrphanI
           <h2>Orphan Images</h2>
           <p>R2 objects without a matching D1 image record.</p>
         </div>
-        <button type="button" onClick={onRefresh} disabled={loading}>
-          {loading ? 'Scanning...' : 'Scan Again'}
-        </button>
+
       </section>
 
       <dl className="orphan-stats">
