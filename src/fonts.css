@@ -1,0 +1,32 @@
+/* Atlos-Blog font assets pinned to the commit that introduced these files. */
+@font-face {
+  font-family: Geist;
+  src: url('https://cdn.jsdelivr.net/gh/Terra-Online/Atlos-Blog@0b345f2394472e55ba455a298ea6e26e1a2fcade/public/fonts/Geist/Geist.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Coinbase Display';
+  src: url('https://cdn.jsdelivr.net/gh/Terra-Online/Atlos-Blog@0b345f2394472e55ba455a298ea6e26e1a2fcade/public/fonts/CoinBase/CoinbaseDisplay-Medium.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}
+
+:root {
+  --ui-font: Geist, ui-sans-serif, system-ui, sans-serif;
+  --heading-font: 'Coinbase Display', var(--ui-font);
+}
+
+:is(.app-shell, .report-page) {
+  font-feature-settings: 'ss02', 'ss03', 'ss04', 'ss05', 'ss06', 'liga';
+}
+
+.app-shell :is(h1, .inspector-heading h2),
+.report-page :is(h1, .report-group > h2) {
+  font-family: var(--heading-font);
+  font-feature-settings: 'ss01', 'ss02', 'ss03';
+  font-weight: 500;
+}

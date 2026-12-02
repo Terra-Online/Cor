@@ -21,7 +21,7 @@ body:has(.report-page) { margin: 0; }
   background: #fff;
   color: var(--ink);
   color-scheme: light;
-  font: 13px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 13px/1.45 var(--ui-font);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }

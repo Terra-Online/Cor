@@ -17,7 +17,7 @@ body:has(.app-shell) {
   color-scheme: light;
   background: white;
   color: var(--ink);
-  font: 13px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 13px/1.45 var(--ui-font);
   -webkit-font-smoothing: antialiased;
 }
 
