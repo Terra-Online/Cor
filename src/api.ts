@@ -577,8 +577,12 @@ export async function fetchPublicImageBlobUrl(filePath: string): Promise<string>
   return URL.createObjectURL(await response.blob());
 }
 
+export function getReviewImageUrl(filePath: string): string {
+  return `${DATA_API_BASE}/uploads/v1/file/${encodeObjectPath(filePath)}`;
+}
+
 export async function fetchImageBlobUrl(filePath: string): Promise<string> {
-  const response = await fetch(`${DATA_API_BASE}/uploads/v1/file/${encodeObjectPath(filePath)}`, {
+  const response = await fetch(getReviewImageUrl(filePath), {
     credentials: 'include',
   });
   if (!response.ok) throw await toApiError(response);

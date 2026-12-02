@@ -63,7 +63,7 @@ export default function ReportHeader<T>({
     <div className="report-page" data-report={active} data-state={state.status}>
       <aside className="report-sidebar">
         <div className="report-brand">
-          <span className="cor-mark" aria-hidden="true">C</span><strong>Cor</strong>
+          <strong>Cor</strong>
           <button type="button" className="report-menu-toggle" aria-label={copy.menu} aria-controls="report-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ReviewIcon name="menu" /></button>
         </div>
         <div className="report-navigation" id="report-navigation" data-open={menuOpen}>

@@ -50,7 +50,6 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
     <div className="app-shell">
       <aside className="workspace-sidebar">
         <div className="workspace-brand">
-          <span className="cor-mark" aria-hidden="true">C</span>
           <strong>Cor</strong>
           <button className="mobile-menu" aria-label="Workspace navigation" aria-controls="workspace-navigation" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ReviewIcon name="menu" /></button>
         </div>
@@ -70,7 +69,6 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
           {maintenance && <div className="workspace-maintenance">{maintenance}</div>}
         </div>
         <div className="workspace-account">
-          <span className="account-avatar" aria-hidden="true">{name ? name.charAt(0).toUpperCase() : <ReviewIcon name="lock" />}</span>
           <div><strong>{name || 'Open Endfield Map'}</strong><small>{user ? 'Administrator' : 'Admin workspace'}</small></div>
         </div>
       </aside>

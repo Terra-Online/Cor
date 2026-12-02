@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
-import type { PendingSubmission } from './api';
+import { MODERATION_STATUSES, type PendingSubmission } from './api';
 
 let root: Root;
 let host: HTMLDivElement;
@@ -357,4 +357,47 @@ it('keeps an inspector note separate from a batch decision on other rows', async
   expect(requests.map(({ url, body }) => [url.pathname.split('/').at(-2), body.note])).toEqual([
     ['two', 'Batch reason'], ['one', 'Only for one'],
   ]);
+});
+
+it('shows every queue status for images and exposes the date controls before filtering', async () => {
+  const now = new Date().toISOString();
+  rows = [row('comment'), ...MODERATION_STATUSES.map(status => ({
+    ...row(status), kind: 'image' as const, status, createdAt: now,
+    frontier: { ...row().frontier, filePath: `images/${status} sample.webp` },
+  }))];
+  await mount();
+  const kindButton = host.querySelector<HTMLButtonElement>('[aria-label="Images"][aria-pressed]')!;
+  await act(async () => kindButton.click());
+  expect(host.querySelectorAll('.queue-item')).toHaveLength(5);
+  expect(host.querySelectorAll('.queue-group')).toHaveLength(5);
+  const thumbnails = [...host.querySelectorAll<HTMLImageElement>('.queue-thumbnail')];
+  expect(thumbnails).toHaveLength(5);
+  expect(thumbnails.every(img => img.src.includes('/uploads/v1/file/') && img.src.endsWith('%20sample.webp'))).toBe(true);
+
+  const statusButtons = [...host.querySelectorAll<HTMLButtonElement>('[aria-label="Status of loaded submissions"] button')];
+  const flagged = statusButtons.find(button => button.textContent === 'Flagged 1')!;
+  await act(async () => flagged.click());
+  expect(host.querySelectorAll('.queue-item')).toHaveLength(1);
+  expect(host.querySelector('.queue-item input')?.getAttribute('aria-label')).toBe('Select image flagged');
+  expect(flagged.closest('details')).toBeNull();
+  const week = reads.find(url => url.pathname.endsWith('/pending'))!.searchParams.get('from');
+  await click('Today');
+  expect(reads.at(-1)!.searchParams.get('from')).not.toBe(week);
+  await click('Custom');
+  expect(host.querySelectorAll('.date-inputs input[type=date]')).toHaveLength(2);
+  expect(host.querySelector('.date-inputs')!.closest('details')).toBeNull();
+});
+
+it('keeps an images-only queue usable when a matching image arrives on the next page', async () => {
+  nextOffset = 1;
+  await mount();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Images"][aria-pressed]')!.click());
+  expect(host.querySelectorAll('.queue-item')).toHaveLength(0);
+  rows = [{ ...row('older-image'), kind: 'image', status: 'stale' }];
+  nextOffset = null;
+  await click('Load more submissions');
+  expect(reads.at(-1)!.searchParams.get('offset')).toBe('1');
+  expect(host.querySelector('.queue-item input')?.getAttribute('aria-label')).toBe('Select image older-image');
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="All uploads"]')!.click());
+  expect(host.querySelectorAll('.queue-item')).toHaveLength(2);
 });

@@ -12,6 +12,7 @@ import {
   type SubmissionImage,
   archiveTestImages,
   fetchImageBlobUrl,
+  getReviewImageUrl,
   fetchPublicImageBlobUrl,
   getImageCoverage,
   getOrphanImages,
@@ -76,8 +77,9 @@ function actionError(error: unknown): string {
   return `${error instanceof Error ? error.message : 'Action failed'}. Inspect the refreshed outcome before another action.`;
 }
 
-const MANUAL_QUEUE_STATUSES = new Set<ModerationStatus>(['pending_audit', 'flagged']);
-const REVIEWED_STATUSES = new Set<ModerationStatus>(['active', 'stale']);
+const QUEUE_STATUS_LABELS: Record<ModerationStatus, string> = {
+  pending_openai: 'Pending AI', pending_audit: 'Pending audit', flagged: 'Flagged', active: 'Active', stale: 'Stale',
+};
 
 type DateRangePreset = 'today' | '7d' | '30d' | 'custom';
 type AdminView = 'review' | 'duplicates' | 'coverage' | 'orphans';
@@ -93,7 +95,7 @@ export default function App() {
   const [access, setAccess] = useState<AccessState>({ status: 'loading' });
   const [reportMode, setReportMode] = useState(false);
   const [reportOffset, setReportOffset] = useState(0);
-  const [reportNextOffset, setReportNextOffset] = useState<number | null>(null);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [items, setItems] = useState<PendingSubmission[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
@@ -106,12 +108,12 @@ export default function App() {
   const [imagePreview, setImagePreview] = useState<{ path: string; url: string } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ModerationStatus | 'all'>('all');
-  const [commentsOnly, setCommentsOnly] = useState(false);
+  const [kindFilter, setKindFilter] = useState<PendingSubmission['kind'] | 'all'>('all');
+  const [reportCommentsOnly, setReportCommentsOnly] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dateRangePreset, setDateRangePreset] = useState<DateRangePreset>('7d');
   const [customDateRange, setCustomDateRange] = useState(() => defaultDateRange());
   const [serverStats, setServerStats] = useState<ReviewSubmissionStats | null>(null);
-  const [resultLimit, setResultLimit] = useState(MODERATION_DATE_FETCH_LIMIT);
   const [activeView, setActiveView] = useState<AdminView>(() => initialView());
   const [duplicateMarkers, setDuplicateMarkers] = useState<DuplicateImageMarker[]>([]);
   const [duplicateTotal, setDuplicateTotal] = useState(0);
@@ -129,13 +131,11 @@ export default function App() {
     [customDateRange, dateRangePreset],
   );
 
-  const visibleItems = useMemo(
-    () => items.filter((item) => (
-      (submissionId || reportMode || statusFilter === 'all' || item.status === statusFilter)
-      && (submissionId || !commentsOnly || item.kind === 'comment')
-    )),
-    [commentsOnly, items, statusFilter, reportMode, submissionId],
-  );
+  const queueKind = reportMode ? (reportCommentsOnly ? 'comment' : 'all') : kindFilter;
+  const kindItems = useMemo(() => submissionId || queueKind === 'all' ? items : items.filter(item => item.kind === queueKind),
+    [items, queueKind, submissionId]);
+  const visibleItems = useMemo(() => submissionId || reportMode || statusFilter === 'all'
+    ? kindItems : kindItems.filter(item => item.status === statusFilter), [kindItems, statusFilter, reportMode, submissionId]);
   const selected = useMemo(
     () => visibleItems.find((item) => item.id === selectedId) ?? visibleItems[0] ?? null,
     [visibleItems, selectedId],
@@ -144,25 +144,14 @@ export default function App() {
     () => visibleItems.filter((item) => selectedIds.includes(item.id)),
     [selectedIds, visibleItems],
   );
-  const pendingOpenAiItems = useMemo(
-    () => visibleItems.filter((item) => item.status === 'pending_openai'),
-    [visibleItems],
-  );
-  const manualQueueItems = useMemo(
-    () => visibleItems.filter((item) => MANUAL_QUEUE_STATUSES.has(item.status)),
-    [visibleItems],
-  );
-  const reviewedItems = useMemo(
-    () => visibleItems.filter((item) => REVIEWED_STATUSES.has(item.status)),
-    [visibleItems],
-  );
-  const statusCounts = useMemo(() => Object.fromEntries(
-    MODERATION_STATUSES.map((status) => [
-      status,
-      serverStats?.byStatus.find((entry) => entry.status === status)?.count
-        ?? items.filter((item) => item.status === status).length,
-    ]),
-  ) as Record<ModerationStatus, number>, [items, serverStats]);
+  const queueGroups = useMemo(() => MODERATION_STATUSES.map(status => ({
+    status, items: visibleItems.filter(item => item.status === status),
+  })), [visibleItems]);
+  const statusCounts = useMemo(() => {
+    const counts = new Map<ModerationStatus, number>();
+    for (const item of kindItems) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
+    return counts;
+  }, [kindItems]);
   const uploadStats = useMemo(
     () => buildUploadStats(items, queryDateRange, serverStats),
     [items, queryDateRange, serverStats],
@@ -181,12 +170,14 @@ export default function App() {
     // A write can settle after the moderator changes the date range or opens another page.
     const { submissionId, reportMode, queryDateRange, reportOffset } = queueContext.current;
     const sequence = ++requestSequence.current;
+    const append = !reportMode && !submissionId && (offset ?? 0) > 0;
     setLoading(true);
     setError(null);
     try {
       const result = await listPendingSubmissions(submissionId ? { submissionId, limit: 1 } : reportMode ? {
         mode: 'reports', limit: 100, offset: resetReports ? 0 : offset ?? reportOffset,
       } : {
+        offset: offset ?? 0,
         from: queryDateRange.startDate.toISOString(),
         to: queryDateRange.endDate.toISOString(),
         limit: MODERATION_DATE_FETCH_LIMIT,
@@ -194,14 +185,21 @@ export default function App() {
       if (sequence !== requestSequence.current) return false;
       // Also verify the ID locally while Bayes and Cor may be deployed separately.
       const pending = submissionId ? result.items.filter((item) => item.id === submissionId) : result.items;
-      setItems(pending);
-      setReportNextOffset(result.nextOffset);
+      if (append) {
+        setItems(current => {
+          const byId = new Map(current.map(item => [item.id, item]));
+          for (const item of pending) byId.set(item.id, item);
+          return Array.from(byId.values());
+        });
+      } else {
+        setItems(pending);
+        setSelectedIds(current => current.filter(id => pending.some(item => item.id === id)));
+      }
+      setNextOffset(result.nextOffset);
       setReportOffset(result.offset);
       setServerStats(submissionId ? null : result.stats);
-      setResultLimit(result.limit);
-      setSelectedIds((current) => current.filter((id) => pending.some((item) => item.id === id)));
       setSelectedId((current) => {
-        if (current && pending.some((item) => item.id === current)) return current;
+        if (current && (append || pending.some((item) => item.id === current))) return current;
         return pending[0]?.id ?? null;
       });
       if (submissionId && pending.length === 0) {
@@ -210,8 +208,11 @@ export default function App() {
       return true;
     } catch (err) {
       if (sequence !== requestSequence.current) return false;
-      setItems([]);
-      setServerStats(null);
+      if (!append) {
+        setItems([]);
+        setServerStats(null);
+        setNextOffset(null);
+      }
       setError(err instanceof Error ? err.message : 'Failed to load moderation queue.');
       return false;
     } finally {
@@ -561,7 +562,7 @@ export default function App() {
     if (next === 'reports' || next === 'review') {
       returnToQueue();
       setReportMode(next === 'reports');
-      if (next === 'reports') setCommentsOnly(false);
+      if (next === 'reports') setReportCommentsOnly(false);
       setActiveView('review');
     } else {
       setActiveView(next);
@@ -592,31 +593,38 @@ export default function App() {
           <div className="queue-heading">
             <div>
               <h1>Review queue</h1>
-              <p>{formatDateRangeLabel(uploadStats.startDate, uploadStats.endDate)} · Loaded {items.length} of {uploadStats.total}{uploadStats.total > resultLimit ? `, capped at ${resultLimit}` : ''}</p>
+              <p>{formatDateRangeLabel(uploadStats.startDate, uploadStats.endDate)} · Loaded {items.length} of {uploadStats.total}
+                {nextOffset != null && <button type="button" className="load-more" disabled={loading || Boolean(busyAction)}
+                  onClick={() => void refresh(false, nextOffset)}>Load more submissions</button>}
+              </p>
             </div>
-            <dl className="queue-metrics" aria-label="Uploads in date range">
-              <div><dt>Total uploads</dt><dd>{uploadStats.total.toLocaleString()}</dd></div>
-              <div><dt>Images</dt><dd>{uploadStats.imageCount.toLocaleString()}</dd></div>
-              <div><dt>Comments</dt><dd>{uploadStats.commentCount.toLocaleString()}</dd></div>
-            </dl>
+            <div className="queue-metrics" role="group" aria-label="Submission kind">
+              {([
+                ['all', 'All uploads', uploadStats.total],
+                ['image', 'Images', uploadStats.imageCount],
+                ['comment', 'Comments', uploadStats.commentCount],
+              ] as const).map(([kind, label, count]) =>
+                <button key={kind} type="button" aria-label={label} aria-pressed={kindFilter === kind} onClick={() => setKindFilter(kind)}>
+                  <span>{label}</span><strong>{count.toLocaleString()}</strong>
+                </button>)}
+            </div>
           </div>
-          <details className="queue-filters">
-            <summary><strong>Filters</strong><span>{DATE_RANGE_PRESETS.find(preset => preset.value === dateRangePreset)?.label} · {statusFilter === 'all' ? 'All statuses' : statusLabel(statusFilter)} · {commentsOnly ? 'Comments only' : 'All submissions'}</span></summary>
-            <div className="filter-fields">
-              <fieldset><legend>Date range</legend>{DATE_RANGE_PRESETS.map(preset => <label key={preset.value}>
-                <input type="radio" name="range" checked={dateRangePreset === preset.value} onChange={() => setDateRangePreset(preset.value)} />{preset.label}
-              </label>)}</fieldset>
-              {dateRangePreset === 'custom' && <div className="date-inputs">
-                <label>From <input type="date" value={customDateRange.start} onChange={event => setCustomDateRange(current => ({ ...current, start: event.target.value }))} /></label>
-                <label>To <input type="date" value={customDateRange.end} onChange={event => setCustomDateRange(current => ({ ...current, end: event.target.value }))} /></label>
-              </div>}
-              <fieldset><legend>Status</legend>{(['all', ...MODERATION_STATUSES] as const).map(status => <label key={status}>
-                <input type="radio" name="status" checked={statusFilter === status} onChange={() => setStatusFilter(status)} />
-                {status === 'all' ? 'All statuses' : statusLabel(status)} <small>{status === 'all' ? uploadStats.total : statusCounts[status]}</small>
-              </label>)}</fieldset>
-              <label className="comment-filter"><input type="checkbox" checked={commentsOnly} onChange={event => setCommentsOnly(event.target.checked)} />Comments only</label>
-            </div>
-          </details>
+          <div className="queue-filter-row" role="group" aria-label="Date range">
+            <strong>Date range</strong>
+            {DATE_RANGE_PRESETS.map(preset => <button type="button" key={preset.value} aria-pressed={dateRangePreset === preset.value}
+              onClick={() => setDateRangePreset(preset.value)}>{preset.label}</button>)}
+            {dateRangePreset === 'custom' && <div className="date-inputs">
+              <label>From <input type="date" value={customDateRange.start} onChange={event => setCustomDateRange(current => ({ ...current, start: event.target.value }))} /></label>
+              <label>To <input type="date" value={customDateRange.end} onChange={event => setCustomDateRange(current => ({ ...current, end: event.target.value }))} /></label>
+            </div>}
+          </div>
+          <div className="queue-filter-row" role="group" aria-label="Status of loaded submissions">
+            <strong>{nextOffset != null ? 'Loaded status' : 'Status'}</strong>
+            {(['all', ...MODERATION_STATUSES] as const).map(status => <button type="button" key={status} aria-pressed={statusFilter === status}
+              onClick={() => setStatusFilter(status)}>
+              {status === 'all' ? 'All statuses' : QUEUE_STATUS_LABELS[status]} <small>{status === 'all' ? kindItems.length : statusCounts.get(status) ?? 0}</small>
+            </button>)}
+          </div>
           {uploadStats.byType.length > 0 && <div className="type-breakdown">
             <strong>By POI type</strong><dl aria-label="Uploads by POI type">{uploadStats.byType.map(entry =>
               <div key={entry.type}><dt>{entry.type}</dt><dd>{entry.count.toLocaleString()}</dd></div>)}</dl>
@@ -634,9 +642,9 @@ export default function App() {
         <h1>Retained reports</h1>
         <div className="report-controls">
           <span>All dates and review states. Offset {reportOffset}.</span>
-          <label className="comment-filter"><input type="checkbox" checked={commentsOnly} onChange={event => setCommentsOnly(event.target.checked)} />Comments only</label>
+          <label className="comment-filter"><input type="checkbox" checked={reportCommentsOnly} onChange={event => setReportCommentsOnly(event.target.checked)} />Comments only</label>
           <button type="button" disabled={loading || Boolean(busyAction) || reportOffset === 0} onClick={() => void refresh(false, 0)}>First report page</button>
-          <button type="button" disabled={loading || Boolean(busyAction) || reportNextOffset === null} onClick={() => { if (reportNextOffset !== null) void refresh(false, reportNextOffset); }}>Next report page</button>
+          <button type="button" disabled={loading || Boolean(busyAction) || nextOffset === null} onClick={() => { if (nextOffset !== null) void refresh(false, nextOffset); }}>Next report page</button>
         </div>
       </section>}
       {activeView === 'review' ? <main className={mobileInspector && selected ? 'review-layout show-inspector' : 'review-layout'}>
@@ -655,9 +663,9 @@ export default function App() {
               : <p>No bulk actions available.</p>}
           </section>}
           {visibleItems.length === 0 ? <div className="empty">{loading ? 'Loading queue…' : 'No submissions match this view.'}</div> :
-            [{ name: 'Pending OpenAI', items: pendingOpenAiItems }, { name: 'Manual queue', items: manualQueueItems }, { name: 'Reviewed', items: reviewedItems }].map(group =>
-              group.items.length > 0 && <section className="queue-group" key={group.name}>
-                <h3 className="queue-group-head">{group.name}<span>{group.items.length}</span></h3>
+            queueGroups.map(group =>
+              group.items.length > 0 && <section className="queue-group" key={group.status}>
+                <h3 className="queue-group-head">{QUEUE_STATUS_LABELS[group.status]}<span>{group.items.length}</span></h3>
                 {group.items.map(item => (
                   <div key={item.id} className={item.id === selected?.id ? 'queue-item active' : 'queue-item'}>
                     <input type="checkbox" aria-label={`Select ${item.kind} ${item.id}`} checked={selectedIds.includes(item.id)} onChange={() => toggleSelected(item.id)} />
@@ -665,6 +673,8 @@ export default function App() {
                       setSelectedId(item.id);
                       setMobileInspector(true);
                     }}>
+                      {item.kind === 'image' && item.frontier.filePath && <img key={item.frontier.filePath} className="queue-thumbnail"
+                        src={getReviewImageUrl(item.frontier.filePath)} crossOrigin="use-credentials" loading="lazy" decoding="async" alt="" />}
                       <span className="queue-title"><ReviewIcon name={item.kind} /><strong>{item.frontier.content || formatItemTitle(item)}</strong></span>
                       <span className="queue-meta"><span className="queue-line">{formatItemTitle(item)} · {item.submitter?.nickname || item.submitter?.publicUid || item.userId}</span>
                       <span className="queue-status">{statusLabel(item.status)}{item.flagCount > 0 && <small>{item.flagCount} {item.flagCount === 1 ? 'flag' : 'flags'}</small>}</span></span>
