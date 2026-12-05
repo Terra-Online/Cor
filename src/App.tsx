@@ -108,6 +108,7 @@ export default function App() {
   const [reportOffset, setReportOffset] = useState(0);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [items, setItems] = useState<PendingSubmission[]>([]);
+  const [loadedPreviews, setLoadedPreviews] = useState(() => new Set<string>());
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [error, setError] = useState<string | null>(null);
@@ -162,6 +163,20 @@ export default function App() {
     for (const item of kindItems) counts.set(item.status, (counts.get(item.status) ?? 0) + 1);
     return counts;
   }, [kindItems]);
+  const updatePreview = useCallback((snapshotId: string, loaded: boolean) => {
+    setLoadedPreviews(current => {
+      if (current.has(snapshotId) === loaded) return current;
+      const next = new Set(current);
+      if (loaded) next.add(snapshotId);
+      else next.delete(snapshotId);
+      return next;
+    });
+  }, []);
+  const needsPreview = useCallback((item: PendingSubmission) => (
+    (item.kind === 'image' || Boolean(item.frontier.filePath) || item.frontier.attachmentSpoiler != null)
+    && !loadedPreviews.has(item.frontier.snapshotId)
+  ), [loadedPreviews]);
+  const bulkApprovalBlocked = selectedVisibleItems.some(item => availableActions(item, isAdmin).includes('approve') && needsPreview(item));
   const uploadStats = useMemo(
     () => buildUploadStats(items, queryDateRange, serverStats),
     [items, queryDateRange, serverStats],
@@ -401,6 +416,7 @@ export default function App() {
 
   const decide = useCallback(async (item: PendingSubmission, action: ActionName, note: string) => {
     if (!availableActions(item, isAdmin).includes(action)) return;
+    if (action === 'approve' && needsPreview(item)) return;
     // Capture primitive command fields synchronously at the click, before any await.
     const command = captureAction(item, action, note);
     setBusyAction({ id: item.id, action });
@@ -418,11 +434,11 @@ export default function App() {
     setError(refreshed ? message : `${message} Queue refresh failed. Refresh before another action.`);
     setBusyAction(null);
     return completed;
-  }, [isAdmin, refresh]);
+  }, [isAdmin, needsPreview, refresh]);
 
   const updateMany = useCallback(async (targets: PendingSubmission[], action: ActionName, note: string) => {
     const eligible = targets.filter(item => availableActions(item, isAdmin).includes(action));
-    if (eligible.length === 0) return;
+    if (eligible.length === 0 || (action === 'approve' && eligible.some(needsPreview))) return;
     const commands = eligible.map(item => ({ id: item.id, command: captureAction(item, action, note) }));
     setBusyAction({ id: '__bulk__', action });
     setError(null);
@@ -441,7 +457,7 @@ export default function App() {
     const refreshed = await refresh(true);
     setError(`Batch settled: ${committed} committed, ${noOp} unchanged, ${conflicts} conflicts, ${failed} failed. ${failures.join(' ')}${refreshed ? '' : ' Queue refresh failed. Refresh before another action.'}`);
     setBusyAction(null);
-  }, [isAdmin, refresh]);
+  }, [isAdmin, needsPreview, refresh]);
 
   const archiveTestImageSubmissions = useCallback(async () => {
     setLoading(true);
@@ -540,6 +556,7 @@ export default function App() {
 
   const frontierImage = selected && getSnapshotImageSource(selected, 'frontier', isAdmin);
   const publicImage = selected && getSnapshotImageSource(selected, 'public', isAdmin);
+  const selectedApprovalBlocked = selected && availableActions(selected, isAdmin).includes('approve') && needsPreview(selected);
   const view = activeView === 'review' && reportMode ? 'reports' : activeView;
   const navigate = (next: WorkspaceView) => {
     if (next === view && !submissionId) return;
@@ -629,7 +646,7 @@ export default function App() {
           </div>
           {selectedVisibleItems.length > 0 && <section className="state-actions" aria-label="Bulk actions">
             <h3>{selectedVisibleItems.length} selected</h3>
-            {bulkActions.size > 0 ? <ModerationActions bulk allowAi={isAdmin} actions={[...bulkActions]} busy={loading || Boolean(busyAction)}
+            {bulkActions.size > 0 ? <ModerationActions bulk allowAi={isAdmin} approvalBlocked={bulkApprovalBlocked} actions={[...bulkActions]} busy={loading || Boolean(busyAction)}
               onAction={(action, note) => action === 'ai' ? sendSelectedToAi(selectedVisibleItems) : updateMany(selectedVisibleItems, action, note)} />
               : <p>No bulk actions available.</p>}
           </section>}
@@ -680,6 +697,7 @@ export default function App() {
                     source={frontierImage}
                     alt={selected.kind === 'comment' ? 'Comment screenshot under review' : selected.frontier.content || selected.poiType}
                     snapshotId={selected.frontier.snapshotId}
+                    updatePreview={updatePreview}
                     onDimensions={setDimensions}
                   /></div> : selected.kind === 'image' && <div className="image-placeholder">Image unavailable.</div>}
                   {selected.kind === 'image' && selected.frontier.content && <p className="content">{selected.frontier.content}</p>}
@@ -698,7 +716,7 @@ export default function App() {
               {inspectedActions.length > 0 && <section className="action-section" aria-label="Submission actions">
                 <h3>Submission actions</h3>
                 <ModerationActions key={JSON.stringify([selected.id, selected.frontier.snapshotId, selected.frontier.reviewStatus, selected.lifecycleVersion, selected.flagCount])}
-                  allowAi={isAdmin} actions={inspectedActions} busy={loading || Boolean(busyAction)}
+                  allowAi={isAdmin} approvalBlocked={Boolean(selectedApprovalBlocked)} actions={inspectedActions} busy={loading || Boolean(busyAction)}
                   onAction={(action, note) => action === 'ai' ? sendSelectedToAi([selected]) : decide(selected, action, note)} />
               </section>}
               <details className="submission-properties" open={desktopInspector}>

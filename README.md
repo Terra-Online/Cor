@@ -77,6 +77,10 @@ version. Editing a comment or image caption, or reusing a historical snapshot,
 appends a revision against the displayed frontier. After a conflict or an
 uncertain write, the inspector reloads the records for inspection.
 
+Approval requires the image for the inspected version to render in the inspector.
+For bulk approval, open each selected item with an image and wait for it to load.
+Use Retry image if the preview fails.
+
 Bulk actions are independent requests. The UI waits for every outcome, refreshes
 once and reports committed, unchanged, conflicted and failed requests. A conflict
 requires inspecting the refreshed row and clicking again. A validation error is

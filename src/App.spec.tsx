@@ -58,6 +58,14 @@ function row(id = 'comment'): PendingSubmission {
   };
 }
 
+function screenshotRow(id: string, snapshotId: string): PendingSubmission {
+  const item = row(id);
+  return {
+    ...item,
+    frontier: { ...item.frontier, snapshotId, filePath: 'comment-attachments/solution.webp', attachmentSpoiler: true },
+  };
+}
+
 function button(text: string): HTMLButtonElement {
   const found = [...host.querySelectorAll('button')].find((element) => element.textContent === text);
   expect(found, text).toBeTruthy();
@@ -71,6 +79,11 @@ function mockImageUrls() {
   });
 }
 
+async function imageEvent(type: 'load' | 'error', alt = 'Comment screenshot under review') {
+  const image = host.querySelector(`img[alt="${alt}"]`);
+  expect(image, alt).toBeTruthy();
+  await act(async () => { image!.dispatchEvent(new Event(type)); });
+}
 async function flush() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -323,8 +336,71 @@ it('lets a reviewer inspect the exact pending screenshot and the public spoiler 
   expect(fetch).toHaveBeenCalledWith('/api/uploads/v1/comments/comment/snapshots/A/file', { credentials: 'omit' });
   expect(host.textContent).not.toContain('Send to AI Review');
   expect(host.textContent).not.toContain('Archive _test');
+  await imageEvent('load', 'Currently public image');
+  expect(button('Approve').disabled).toBe(true);
+  await imageEvent('load');
   await click('Approve');
   expect(requests[0].body).toMatchObject({ snapshotId: 'B', action: 'approve' });
+});
+
+it('blocks single and batch approval through request and decoding failures until the screenshot loads', async () => {
+  role = 'p';
+  mockImageUrls();
+  rows = [screenshotRow('attached', 'B')];
+  let finish!: (response: Response) => void;
+  respondToPreview = () => new Promise(resolve => { finish = resolve; });
+  await mount();
+  await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Select all visible submissions"]')!.click(); });
+  expect(button('Approve').disabled).toBe(true);
+  expect(button('Approve selected').disabled).toBe(true);
+  await act(async () => {
+    finish(Response.json({ message: 'Screenshot unavailable' }, { status: 503 }));
+  });
+  expect(host.textContent).toContain('Screenshot unavailable');
+  expect(button('Approve').disabled).toBe(true);
+  expect(button('Approve selected').disabled).toBe(true);
+  expect(button('Reject').disabled).toBe(false);
+  expect(requests).toHaveLength(0);
+
+  respondToPreview = async () => new Response('image');
+  await click('Retry image');
+  expect(button('Approve').disabled).toBe(true);
+  await imageEvent('error');
+  expect(host.textContent).toContain('Unable to display this image.');
+  expect(button('Approve selected').disabled).toBe(true);
+  await click('Retry image');
+  await imageEvent('load');
+  expect(button('Approve').disabled).toBe(false);
+  expect(button('Approve selected').disabled).toBe(false);
+});
+
+it('approves a batch only after each exact screenshot version in it has loaded', async () => {
+  role = 'p';
+  mockImageUrls();
+  const text = row('text-only');
+  const textOnly = { ...text, frontier: { ...text.frontier, snapshotId: 'T' } };
+  rows = [screenshotRow('first', 'B'), screenshotRow('second', 'C'), textOnly];
+  await mount();
+  await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Select all visible submissions"]')!.click(); });
+  await imageEvent('load');
+  expect(button('Approve selected').disabled).toBe(true);
+
+  await act(async () => { host.querySelectorAll<HTMLButtonElement>('.queue-main')[1].click(); });
+  await flush();
+  await imageEvent('load');
+  expect(button('Approve selected').disabled).toBe(false);
+
+  rows = [screenshotRow('first', 'B'), screenshotRow('second', 'D'), textOnly];
+  await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click(); });
+  await flush();
+  expect(button('Approve').disabled).toBe(true);
+  expect(button('Approve selected').disabled).toBe(true);
+  expect(requests).toHaveLength(0);
+  await imageEvent('load');
+  await click('Approve selected');
+  expect(requests.map(({ body }) => [body.action, body.snapshotId])).toEqual([
+    ['approve', 'B'], ['approve', 'D'], ['approve', 'T'],
+  ]);
 });
 
 it('keeps an ordinary account out of the review queue', async () => {

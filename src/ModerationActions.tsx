@@ -10,11 +10,12 @@ export function actionLabel(action: ActionName) {
   return labels[action];
 }
 
-export default function ModerationActions({ actions, bulk, busy, allowAi, onAction }: {
+export default function ModerationActions({ actions, bulk, busy, allowAi, approvalBlocked, onAction }: {
   actions: ActionName[];
   bulk?: boolean;
   busy: boolean;
   allowAi: boolean;
+  approvalBlocked: boolean;
   onAction: (action: ActionName | 'ai', note: string) => Promise<void | boolean>;
 }) {
   const [note, setNote] = useState('');
@@ -23,7 +24,7 @@ export default function ModerationActions({ actions, bulk, busy, allowAi, onActi
   const secondary = allowAi && actions.includes('send_to_manual') ? [...other, 'ai' as const] : other;
   const primary = review.length ? review : secondary;
   const button = (action: ActionName | 'ai') => (
-    <button key={action} type="button" className={action} disabled={busy}
+    <button key={action} type="button" className={action} disabled={busy || (action === 'approve' && approvalBlocked)}
       onClick={async () => { if (await onAction(action, note)) setNote(''); }}>
       {labels[action]}{bulk ? ' selected' : ''}
     </button>
@@ -34,6 +35,7 @@ export default function ModerationActions({ actions, bulk, busy, allowAi, onActi
       <span>{bulk ? 'Batch note' : 'Moderator note'}</span>
       <input value={note} onChange={event => setNote(event.target.value)} placeholder="Optional" disabled={busy} />
     </label>}
+    {approvalBlocked && <p role="status">{bulk ? 'Open each selected item and load its image before approving the batch.' : 'Load this image before approving.'}</p>}
     <div className="actions">
       {primary.map(button)}
       {review.length > 0 && secondary.length > 0 && <details className="secondary-actions">

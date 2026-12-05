@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import { fetchSnapshotImageBlobUrl, type SnapshotImageSource } from './api';
 
-export default function SnapshotImage({ source: { url: src, credentials }, alt, snapshotId, onDimensions }: {
+export default function SnapshotImage({ source: { url: src, credentials }, alt, snapshotId, updatePreview, onDimensions }: {
   source: SnapshotImageSource;
   alt: string;
   snapshotId?: string;
   onDimensions?: (value: { snapshotId: string; label: string }) => void;
+  updatePreview?: (snapshotId: string, loaded: boolean) => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (snapshotId) updatePreview?.(snapshotId, false);
     let disposed = false;
     let objectUrl: string | null = null;
     void fetchSnapshotImageBlobUrl({ url: src, credentials }).then(value => {
@@ -27,7 +29,7 @@ export default function SnapshotImage({ source: { url: src, credentials }, alt, 
       disposed = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [src, credentials, snapshotId, attempt]);
+  }, [src, credentials, snapshotId, updatePreview, attempt]);
   if (error) {
     return (
       <div className="image-preview-message">
@@ -53,11 +55,13 @@ export default function SnapshotImage({ source: { url: src, credentials }, alt, 
       style={{ maxWidth: '100%' }}
       onLoad={({ currentTarget }) => {
         if (!snapshotId) return;
+        updatePreview?.(snapshotId, true);
         if (currentTarget.naturalWidth && currentTarget.naturalHeight) {
           onDimensions?.({ snapshotId, label: `${currentTarget.naturalWidth} × ${currentTarget.naturalHeight} px` });
         }
       }}
       onError={() => {
+        if (snapshotId) updatePreview?.(snapshotId, false);
         setError('Unable to display this image.');
       }}
     />
