@@ -11,12 +11,12 @@ import {
   type ReviewSubmissionStats,
   type SubmissionImage,
   archiveTestImages,
-  fetchImageBlobUrl,
   getReviewImageUrl,
-  fetchPublicImageBlobUrl,
+  getSnapshotImageSource,
   getImageCoverage,
   getOrphanImages,
   getSession,
+  isDeleted,
   listDuplicateImageMarkers,
   listDuplicateMarkerImages,
   listPendingSubmissions,
@@ -29,6 +29,7 @@ import {
 } from './api';
 import ImageCoverageView, { type CoverageRegionFilter } from './ImageCoverageView';
 import OrphanImagesView from './OrphanImagesView';
+import SnapshotImage from './SnapshotImage';
 import ModerationActions, { actionLabel } from './ModerationActions';
 import SubmissionHistory, { SubmissionReports } from './SubmissionHistory';
 import ReviewWorkspace, { ReviewIcon, type WorkspaceView } from './ReviewWorkspace';
@@ -42,11 +43,7 @@ type AccessState =
 type BusyAction = { id: string; action: ActionName | 'ai' } | null;
 
 // Presentation eligibility only. Bayes validates every transition and concurrency guard.
-function isDeleted(item: PendingSubmission): boolean {
-  return Boolean(item.deletedAt ?? item.authorDeletedAt ?? item.adminDeletedAt);
-}
-
-function availableActions(item: PendingSubmission): ActionName[] {
+function availableActions(item: PendingSubmission, isAdmin: boolean): ActionName[] {
   const actions: ActionName[] = [];
   if (!isDeleted(item)) {
     if (item.frontier.reviewStatus === 'pending_openai' || item.frontier.reviewStatus === 'pending_audit') {
@@ -54,7 +51,7 @@ function availableActions(item: PendingSubmission): ActionName[] {
       if (item.frontier.reviewStatus === 'pending_openai') actions.push('send_to_manual');
     }
     actions.push('disable');
-  } else if (typeof item.lifecycleVersion === 'number') {
+  } else if (isAdmin && typeof item.lifecycleVersion === 'number') {
     actions.push('restore');
   }
   if ((item.flagCount ?? 0) > 0) actions.push('clear_flags');
@@ -106,6 +103,7 @@ function isDesktopReviewLayout() {
 export default function App() {
   const desktopInspector = useSyncExternalStore(observeReviewLayout, isDesktopReviewLayout);
   const [access, setAccess] = useState<AccessState>({ status: 'loading' });
+  const isAdmin = access.status === 'ready' && isAdminRole(access.user.role);
   const [reportMode, setReportMode] = useState(false);
   const [reportOffset, setReportOffset] = useState(0);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
@@ -118,8 +116,7 @@ export default function App() {
   const [mobileInspector, setMobileInspector] = useState(Boolean(submissionId));
   const requestSequence = useRef(0);
   const [signInBusy, setSignInBusy] = useState(false);
-  const [imagePreview, setImagePreview] = useState<{ path: string; url: string; dimensions?: string } | null>(null);
-  const [imageError, setImageError] = useState<string | null>(null);
+  const [dimensions, setDimensions] = useState<{ snapshotId: string; label: string } | null>(null);
   const [statusFilter, setStatusFilter] = useState<ModerationStatus | 'all'>('all');
   const [kindFilter, setKindFilter] = useState<PendingSubmission['kind'] | 'all'>('all');
   const [reportCommentsOnly, setReportCommentsOnly] = useState(false);
@@ -320,17 +317,19 @@ export default function App() {
         if (!user) {
           setAccess({
             status: 'denied',
-            message: 'OEM admin session required. Sign in to Open Endfield Map with an admin account.',
+            message: 'Sign in to Open Endfield Map with a reviewer or administrator account.',
           });
           return;
         }
-        if (!isAdminRole(user.role)) {
+        const admin = isAdminRole(user.role);
+        if (!admin && user.role !== 'p') {
           setAccess({
             status: 'denied',
-            message: `OEM admin role required. Current role: ${user.role || 'unknown'}.`,
+            message: `Reviewer or administrator role required. Current role: ${user.role || 'unknown'}.`,
           });
           return;
         }
+        if (!admin) setActiveView(view => view === 'coverage' || view === 'orphans' ? 'review' : view);
         setAccess({ status: 'ready', user });
       })
       .catch((err) => {
@@ -400,40 +399,8 @@ export default function App() {
     };
   }, [access.status, activeView, selectedDuplicateMarkerId]);
 
-  const frontierImagePath = selected?.kind === 'image' ? selected.frontier.filePath : null;
-  const frontierPreview = imagePreview?.path === frontierImagePath ? imagePreview : null;
-  useEffect(() => {
-    setImagePreview(null);
-    setImageError(null);
-    if (!frontierImagePath) return;
-
-    let disposed = false;
-    let objectUrl: string | null = null;
-
-    void fetchImageBlobUrl(frontierImagePath)
-      .then((url) => {
-        objectUrl = url;
-        if (disposed) {
-          URL.revokeObjectURL(url);
-          return;
-        }
-        setImagePreview({ path: frontierImagePath, url });
-      })
-      .catch((err) => {
-        if (!disposed) {
-          setImageError(err instanceof Error ? err.message : 'Failed to load image.');
-        }
-      });
-
-    return () => {
-      disposed = true;
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [frontierImagePath]);
-
   const decide = useCallback(async (item: PendingSubmission, action: ActionName, note: string) => {
+    if (!availableActions(item, isAdmin).includes(action)) return;
     // Capture primitive command fields synchronously at the click, before any await.
     const command = captureAction(item, action, note);
     setBusyAction({ id: item.id, action });
@@ -451,12 +418,12 @@ export default function App() {
     setError(refreshed ? message : `${message} Queue refresh failed. Refresh before another action.`);
     setBusyAction(null);
     return completed;
-  }, [refresh]);
+  }, [isAdmin, refresh]);
 
   const updateMany = useCallback(async (targets: PendingSubmission[], action: ActionName, note: string) => {
-    const commands = targets.filter(item => availableActions(item).includes(action))
-      .map(item => ({ id: item.id, command: captureAction(item, action, note) }));
-    if (commands.length === 0) return;
+    const eligible = targets.filter(item => availableActions(item, isAdmin).includes(action));
+    if (eligible.length === 0) return;
+    const commands = eligible.map(item => ({ id: item.id, command: captureAction(item, action, note) }));
     setBusyAction({ id: '__bulk__', action });
     setError(null);
     const results = await Promise.allSettled(commands.map(({ id, command }) => performModerationAction(id, command)));
@@ -474,7 +441,7 @@ export default function App() {
     const refreshed = await refresh(true);
     setError(`Batch settled: ${committed} committed, ${noOp} unchanged, ${conflicts} conflicts, ${failed} failed. ${failures.join(' ')}${refreshed ? '' : ' Queue refresh failed. Refresh before another action.'}`);
     setBusyAction(null);
-  }, [refresh]);
+  }, [isAdmin, refresh]);
 
   const archiveTestImageSubmissions = useCallback(async () => {
     setLoading(true);
@@ -491,7 +458,7 @@ export default function App() {
   }, [refresh]);
 
   const sendSelectedToAi = useCallback(async (targets: PendingSubmission[]) => {
-    const pendingTargets = targets.filter((item) => availableActions(item).includes('send_to_manual'));
+    const pendingTargets = targets.filter((item) => availableActions(item, isAdmin).includes('send_to_manual'));
     if (pendingTargets.length === 0) {
       setError('No pending_openai items selected.');
       return;
@@ -510,7 +477,7 @@ export default function App() {
       setBusyAction(null);
       setLoading(false);
     }
-  }, [refresh]);
+  }, [isAdmin, refresh]);
 
   const signIn = useCallback(async () => {
     setSignInBusy(true);
@@ -524,9 +491,9 @@ export default function App() {
     }
   }, []);
 
-  const bulkActions = new Set(selectedVisibleItems.flatMap(availableActions));
+  const bulkActions = new Set(selectedVisibleItems.flatMap(item => availableActions(item, isAdmin)));
   bulkActions.delete('restore');
-  const inspectedActions = selected ? availableActions(selected) : [];
+  const inspectedActions = selected ? availableActions(selected, isAdmin) : [];
   const frontierIsPublic = Boolean(selected?.publicSnapshot && selected.publicSnapshot.snapshotId === selected.frontier.snapshotId);
   const activeViewLoading = activeView === 'review'
     ? loading
@@ -571,6 +538,8 @@ export default function App() {
     );
   }
 
+  const frontierImage = selected && getSnapshotImageSource(selected, 'frontier', isAdmin);
+  const publicImage = selected && getSnapshotImageSource(selected, 'public', isAdmin);
   const view = activeView === 'review' && reportMode ? 'reports' : activeView;
   const navigate = (next: WorkspaceView) => {
     if (next === view && !submissionId) return;
@@ -587,11 +556,11 @@ export default function App() {
 
   return (
     <ReviewWorkspace
-      user={access.user} view={view} onNavigate={navigate}
+      reviewerOnly={!isAdmin} user={access.user} view={view} onNavigate={navigate}
       inspectorBack={activeView === 'review' && (submissionId || (mobileInspector && selected)) ? {
         linked: Boolean(submissionId), onClick: submissionId ? returnToQueue : () => setMobileInspector(false),
       } : undefined}
-      maintenance={view === 'review' && !submissionId && <button type="button" disabled={loading || Boolean(busyAction)}
+      maintenance={isAdmin && view === 'review' && !submissionId && <button type="button" disabled={loading || Boolean(busyAction)}
         onClick={() => void archiveTestImageSubmissions()}>Archive _test images</button>}
       toolbar={<div className="workspace-tools">
         <button type="button" onClick={refreshActiveView} disabled={activeViewLoading} aria-label="Refresh"><ReviewIcon name="refresh" /><span>Refresh</span></button>
@@ -660,7 +629,7 @@ export default function App() {
           </div>
           {selectedVisibleItems.length > 0 && <section className="state-actions" aria-label="Bulk actions">
             <h3>{selectedVisibleItems.length} selected</h3>
-            {bulkActions.size > 0 ? <ModerationActions bulk actions={[...bulkActions]} busy={loading || Boolean(busyAction)}
+            {bulkActions.size > 0 ? <ModerationActions bulk allowAi={isAdmin} actions={[...bulkActions]} busy={loading || Boolean(busyAction)}
               onAction={(action, note) => action === 'ai' ? sendSelectedToAi(selectedVisibleItems) : updateMany(selectedVisibleItems, action, note)} />
               : <p>No bulk actions available.</p>}
           </section>}
@@ -704,25 +673,15 @@ export default function App() {
               <div className="snapshot-comparison" aria-label="Submission content" role="group">
                 <section className="snapshot-section">
                   <h3><ReviewIcon name={selected.kind} />{frontierIsPublic ? 'Currently public' : `Frontier ${selected.kind}`}</h3>
-                  {selected.kind === 'image' ? (
-                    <div className="image-frame">
-                      {frontierPreview ? (
-                        <img key={frontierPreview.url} src={frontierPreview.url} alt={selected.frontier.content || selected.poiType}
-                          onLoad={event => {
-                            const { naturalWidth, naturalHeight } = event.currentTarget;
-                            if (!naturalWidth || !naturalHeight) return;
-                            setImagePreview(current => current?.url === frontierPreview.url
-                              ? { ...current, dimensions: `${naturalWidth} × ${naturalHeight} px` } : current);
-                          }} />
-                      ) : (
-                        <div className="image-placeholder">{imageError ?? (frontierImagePath ? 'Loading image...' : 'Image unavailable.')}</div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="text-frame">
-                      <p>{selected.frontier.content || 'No text content returned.'}</p>
-                    </div>
-                  )}
+                  {selected.kind === 'comment' && <div className="text-frame"><p>{selected.frontier.content || 'No text content returned.'}</p></div>}
+                  {selected.frontier.attachmentSpoiler != null && <p><strong>Screenshot spoiler</strong><span>{selected.frontier.attachmentSpoiler ? 'On' : 'Off'}</span></p>}
+                  {frontierImage ? <div className="image-frame"><SnapshotImage
+                    key={selected.frontier.snapshotId + frontierImage.url}
+                    source={frontierImage}
+                    alt={selected.kind === 'comment' ? 'Comment screenshot under review' : selected.frontier.content || selected.poiType}
+                    snapshotId={selected.frontier.snapshotId}
+                    onDimensions={setDimensions}
+                  /></div> : selected.kind === 'image' && <div className="image-placeholder">Image unavailable.</div>}
                   {selected.kind === 'image' && selected.frontier.content && <p className="content">{selected.frontier.content}</p>}
                 </section>
                 {!frontierIsPublic && <section className="snapshot-section">
@@ -730,15 +689,16 @@ export default function App() {
                   {selected.publicSnapshot ? <>
                     <p className="snapshot-meta">Snapshot {selected.publicSnapshot.snapshotId} / {selected.publicSnapshot.reviewStatus}</p>
                     {selected.publicSnapshot.content && <p>{selected.publicSnapshot.content}</p>}
-                    {selected.publicSnapshot.filePath && <PublicSnapshotImage filePath={selected.publicSnapshot.filePath} />}
+                    {selected.publicSnapshot.attachmentSpoiler != null && <p>Screenshot spoiler: {selected.publicSnapshot.attachmentSpoiler ? 'On' : 'Off'}</p>}
+                    {publicImage && <SnapshotImage key={publicImage.url} source={publicImage} alt="Currently public image" />}
                   </> : <p>Hidden: no currently public version.</p>}
                 </section>}
               </div>
-              <SubmissionReports item={selected} revision={requestSequence.current} defaultOpen={desktopInspector} />
+              {isAdmin && <SubmissionReports item={selected} revision={requestSequence.current} defaultOpen={desktopInspector} />}
               {inspectedActions.length > 0 && <section className="action-section" aria-label="Submission actions">
                 <h3>Submission actions</h3>
                 <ModerationActions key={JSON.stringify([selected.id, selected.frontier.snapshotId, selected.frontier.reviewStatus, selected.lifecycleVersion, selected.flagCount])}
-                  actions={inspectedActions} busy={loading || Boolean(busyAction)}
+                  allowAi={isAdmin} actions={inspectedActions} busy={loading || Boolean(busyAction)}
                   onAction={(action, note) => action === 'ai' ? sendSelectedToAi([selected]) : decide(selected, action, note)} />
               </section>}
               <details className="submission-properties" open={desktopInspector}>
@@ -751,7 +711,7 @@ export default function App() {
                     <>
                       <div><span>MIME</span><strong>{selected.frontier.mimeType || '-'}</strong></div>
                       <div><span>Size</span><strong>{formatBytes(selected.frontier.sizeBytes)}</strong></div>
-                      <div><span>Pixel dimensions</span><strong>{frontierPreview?.dimensions ?? '—'}</strong></div>
+                      <div><span>Pixel dimensions</span><strong>{dimensions?.snapshotId === selected.frontier.snapshotId ? dimensions.label : '—'}</strong></div>
                     </>
                   )}
                   <div><span>Submission ID</span><strong>{selected.id}</strong></div>
@@ -767,7 +727,7 @@ export default function App() {
                   <div><span>Updated</span><strong>{formatAuditTime(selected.updatedAt)}</strong></div>
                 </div>
               </details>
-              <SubmissionHistory item={selected} onRefresh={refreshInspector} defaultOpen={desktopInspector} />
+              {isAdmin && <SubmissionHistory item={selected} onRefresh={refreshInspector} defaultOpen={desktopInspector} />}
             </>
           ) : (
             <div className="empty">Select an item.</div>
@@ -1044,20 +1004,4 @@ function isAdminRole(role: string | undefined): boolean {
 
 function statusLabel(status: ModerationStatus): string {
   return status.replace(/_/g, ' ');
-}
-
-function PublicSnapshotImage({ filePath }: { filePath: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let disposed = false;
-    let objectUrl: string | null = null;
-    setUrl(null); setError(null);
-    void fetchPublicImageBlobUrl(filePath).then(value => {
-      objectUrl = value;
-      if (disposed) URL.revokeObjectURL(value); else setUrl(value);
-    }).catch(err => { if (!disposed) setError(err instanceof Error ? err.message : 'Image unavailable'); });
-    return () => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [filePath]);
-  return url ? <img src={url} alt="Currently public image" style={{ maxWidth: '100%' }} /> : <p>{error || 'Loading public image...'}</p>;
 }

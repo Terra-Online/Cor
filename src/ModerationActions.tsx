@@ -10,16 +10,17 @@ export function actionLabel(action: ActionName) {
   return labels[action];
 }
 
-export default function ModerationActions({ actions, bulk, busy, onAction }: {
+export default function ModerationActions({ actions, bulk, busy, allowAi, onAction }: {
   actions: ActionName[];
   bulk?: boolean;
   busy: boolean;
+  allowAi: boolean;
   onAction: (action: ActionName | 'ai', note: string) => Promise<void | boolean>;
 }) {
   const [note, setNote] = useState('');
   const review: ActionName[] = actions.filter(action => action === 'approve' || action === 'reject' || action === 'restore');
   const other = actions.filter(action => !review.includes(action));
-  const secondary = actions.includes('send_to_manual') ? [...other, 'ai' as const] : other;
+  const secondary = allowAi && actions.includes('send_to_manual') ? [...other, 'ai' as const] : other;
   const primary = review.length ? review : secondary;
   const button = (action: ActionName | 'ai') => (
     <button key={action} type="button" className={action} disabled={busy}

@@ -22,6 +22,7 @@ export type ManagementSnapshot = {
   reviewVersion?: number;
   content: string | null;
   filePath: string | null;
+  attachmentSpoiler: boolean | null;
   mimeType: string | null;
   sizeBytes: number | null;
   reviewStatus: ReviewStatus;
@@ -570,22 +571,43 @@ export async function runModerationSelected(ids: string[]): Promise<number> {
   return payload.processed;
 }
 
-export async function fetchPublicImageBlobUrl(filePath: string): Promise<string> {
-  const response = await fetch(getPublicImageUrl(filePath), {
-    credentials: 'omit',
-  });
-  if (!response.ok) throw await toApiError(response);
-  return URL.createObjectURL(await response.blob());
+export type SnapshotImageSource = { url: string; credentials: 'include' | 'omit' };
+
+export function isDeleted(item: PendingSubmission): boolean {
+  return Boolean(item.deletedAt ?? item.authorDeletedAt ?? item.adminDeletedAt);
 }
 
 export function getReviewImageUrl(filePath: string): string {
   return `${DATA_API_BASE}/uploads/v1/file/${encodeObjectPath(filePath)}`;
 }
 
-export async function fetchImageBlobUrl(filePath: string): Promise<string> {
-  const response = await fetch(getReviewImageUrl(filePath), {
-    credentials: 'include',
-  });
+export function getSnapshotImageSource(
+  item: PendingSubmission,
+  view: 'frontier' | 'public',
+  isAdmin: boolean,
+): SnapshotImageSource | null {
+  const snapshot = view === 'public' ? item.publicSnapshot : item.frontier;
+  if (!snapshot?.filePath) return null;
+
+  if (item.kind === 'image') {
+    return view === 'public'
+      ? { url: getPublicImageUrl(snapshot.filePath), credentials: 'omit' }
+      : { url: getReviewImageUrl(snapshot.filePath), credentials: 'include' };
+  }
+
+  const path = `${encodeURIComponent(item.id)}/snapshots/${encodeURIComponent(snapshot.snapshotId)}/file`;
+  if (snapshot.snapshotId === item.publicSnapshot?.snapshotId) {
+    return { url: `${DATA_API_BASE}/uploads/v1/comments/${path}`, credentials: 'omit' };
+  }
+  if (!isDeleted(item) &&
+      (snapshot.reviewStatus === 'pending_audit' || snapshot.reviewStatus === 'pending_openai')) {
+    return { url: `${DATA_API_BASE}/moderation/v1/pending/${path}`, credentials: 'include' };
+  }
+  return isAdmin ? { url: `${DATA_API_BASE}/moderation/v1/submissions/${path}`, credentials: 'include' } : null;
+}
+
+export async function fetchSnapshotImageBlobUrl({ url, credentials }: SnapshotImageSource): Promise<string> {
+  const response = await fetch(url, { credentials });
   if (!response.ok) throw await toApiError(response);
   return URL.createObjectURL(await response.blob());
 }

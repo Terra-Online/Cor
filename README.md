@@ -59,7 +59,7 @@ Cloudflare Access policy:
 - Policy action: Allow
 - Include: the administrator identity group used by the OEM team
 
-The UI also verifies the OEM session through Bayes and only allows users with role `admin`. Cloudflare Access protects the hostname, while Bayes still owns moderation permissions.
+The review console verifies the OEM session through Bayes. Reviewers and administrators can inspect pending submissions and their screenshots. Archive, coverage, orphan image and AI tools require administrator access. Cloudflare Access protects the hostname, while Bayes enforces moderation permissions.
 
 ## Version-bound management
 

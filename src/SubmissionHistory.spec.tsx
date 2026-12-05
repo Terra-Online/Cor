@@ -6,7 +6,7 @@ import type { HistoricalSnapshot, HistoryEvent, PendingSubmission } from './api'
 
 const older: HistoricalSnapshot = {
   snapshotId: 'A', revision: 1, reviewStatus: 'approved', reviewVersion: 9,
-  content: 'First version', filePath: 'ugc/private/A.webp', mimeType: 'image/webp', sizeBytes: 120,
+  attachmentSpoiler: null, content: 'First version', filePath: 'ugc/private/A.webp', mimeType: 'image/webp', sizeBytes: 120,
   creatorUserId: 'author', createdAt: '2026-10-02 09:10:11', creationSource: 'user',
   baselineSnapshotId: null, sourceSnapshotId: null, note: null,
 };
