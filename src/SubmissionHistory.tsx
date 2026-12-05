@@ -4,6 +4,7 @@ import {
   listSubmissionHistory, listSubmissionSnapshots,
   type HistoricalSnapshot, type HistoryEvent, type PendingSubmission, type ReviewStatus,
 } from './api';
+import SnapshotImage from './SnapshotImage';
 import './submission-history.css';
 
 type Props = { item: PendingSubmission; onRefresh: (outcome?: string) => Promise<void>; defaultOpen?: boolean };
@@ -133,6 +134,10 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
   const [content, setContent] = useState('');
   const [note, setNote] = useState('');
   const [decision, setDecision] = useState<Decision | ''>('');
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const updatePreview = useCallback((_snapshotId: string, loaded: boolean) => setImageLoaded(loaded), []);
+  const hasImage = item.kind === 'image' || snapshot.attachmentSpoiler != null || Boolean(snapshot.filePath);
+  const approvalBlocked = decision === 'approved' && hasImage && !imageLoaded;
   const current = snapshot.snapshotId === baseline.snapshotId;
   const canAppend = baseline.reviewStatus !== 'pending_openai' && baseline.reviewStatus !== 'pending_audit';
   const hasReviewVersion = Number.isInteger(snapshot.reviewVersion) && snapshot.reviewVersion >= 0;
@@ -145,7 +150,7 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
   }
   function submit() {
     const reason = note.trim() ? { note: note.trim() } : {};
-    if (mode === 'review' && decision && canCorrect) {
+    if (mode === 'review' && decision && canCorrect && !approvalBlocked) {
       write(async () => {
         const result = await correctSubmissionReview(item.id, snapshot.snapshotId, {
           decision, expectedReviewStatus: snapshot.reviewStatus, expectedReviewVersion: snapshot.reviewVersion, ...reason,
@@ -162,7 +167,7 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
   }
   return <div className="sh-details">
     {snapshot.content !== null && <p className="sh-content">{snapshot.content || '(Empty text)'}</p>}
-    {item.kind === 'image' && snapshot.filePath && <a href={getHistoricalImageUrl(item.id, snapshot.snapshotId)} target="_blank" rel="noreferrer">Open private image (new tab)</a>}
+    {snapshot.filePath && <a href={getHistoricalImageUrl(item.id, snapshot.snapshotId)} target="_blank" rel="noreferrer">Open private image (new tab)</a>}
     <dl className="sh-facts">
       <dt>Creator</dt><dd>{snapshot.creatorUserId} · {snapshot.creationSource === 'admin' ? 'Admin' : 'User'}</dd>
       <dt>Created</dt><dd>{displayTime(snapshot.createdAt)}</dd>
@@ -181,6 +186,11 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
       {mode === 'review' ? <>
         <strong>Correct {versionLabel(snapshot)}</strong>
         <small>Current decision · {statuses[snapshot.reviewStatus]} · Review version {snapshot.reviewVersion}</small>
+        {hasImage && <div className="image-frame">
+          {snapshot.filePath && <SnapshotImage source={{ url: getHistoricalImageUrl(item.id, snapshot.snapshotId), credentials: 'include' }}
+            snapshotId={snapshot.snapshotId} updatePreview={updatePreview} alt="Historical image under review" />}
+          {approvalBlocked && <p role="status">Load this image before approving.</p>}
+        </div>}
         <fieldset className="sh-decisions"><legend>New decision</legend>
           {(['approved', 'rejected'] as const).map(value => <label key={value}>
             <input type="radio" name="correctionDecision" checked={decision === value} value={value} onChange={() => setDecision(value)} />
@@ -196,7 +206,7 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
       </>}
       <label>Note (optional)<input maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>
       <div className="sh-controls">
-        <button type="submit" disabled={(mode === 'review' && !decision) || (mode === 'text' && item.kind === 'comment' && !content.trim())}>
+        <button type="submit" disabled={(mode === 'review' && (!decision || approvalBlocked)) || (mode === 'text' && item.kind === 'comment' && !content.trim())}>
           {mode === 'review' ? 'Save correction' : 'Append revision'}
         </button>
         <button type="button" onClick={() => edit(null)}>Cancel</button>

@@ -10,7 +10,9 @@ let requests: { url: URL; body: Record<string, unknown> }[];
 let rows: PendingSubmission[];
 let reads: URL[];
 let respondToAction: (url: URL, body: Record<string, unknown>) => Promise<Response>;
+let respondToPreview: (url: URL) => Promise<Response>;
 let nextOffset: number | null;
+let role: string;
 
 function row(id = 'comment'): PendingSubmission {
   return {
@@ -24,6 +26,7 @@ function row(id = 'comment'): PendingSubmission {
       snapshotId: 'B',
       revision: 2,
       content: 'Frontier text',
+      attachmentSpoiler: null,
       filePath: null,
       mimeType: null,
       sizeBytes: null,
@@ -34,6 +37,7 @@ function row(id = 'comment'): PendingSubmission {
       snapshotId: 'A',
       revision: 1,
       content: 'Public text',
+      attachmentSpoiler: null,
       filePath: null,
       mimeType: null,
       sizeBytes: null,
@@ -53,18 +57,44 @@ function row(id = 'comment'): PendingSubmission {
     updatedAt: '2026-10-28',
   };
 }
+
+function screenshotRow(id: string, snapshotId: string): PendingSubmission {
+  const item = row(id);
+  return {
+    ...item,
+    frontier: { ...item.frontier, snapshotId, filePath: 'comment-attachments/solution.webp', attachmentSpoiler: true },
+  };
+}
+
+function button(text: string): HTMLButtonElement {
+  const found = [...host.querySelectorAll('button')].find((element) => element.textContent === text);
+  expect(found, text).toBeTruthy();
+  return found!;
+}
+
+function mockImageUrls() {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:comment-screenshot'; }
+    static revokeObjectURL() {}
+  });
+}
+
+async function imageEvent(type: 'load' | 'error', alt = 'Comment screenshot under review') {
+  const image = host.querySelector(`img[alt="${alt}"]`);
+  expect(image, alt).toBeTruthy();
+  await act(async () => { image!.dispatchEvent(new Event(type)); });
+}
 async function flush() {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
 async function click(text: string) {
-  const button = [...host.querySelectorAll('button')].find((b) => b.textContent === text);
-  expect(button, text).toBeTruthy();
   await act(async () => {
-    const closed = button!.closest('details:not([open])');
+    const target = button(text);
+    const closed = target.closest('details:not([open])');
     if (closed) closed.querySelector('summary')!.click();
-    button!.click();
+    target.click();
   });
   await flush();
 }
@@ -78,13 +108,15 @@ beforeEach(() => {
   requests = [];
   reads = [];
   nextOffset = null;
+  role = 'a';
   respondToAction = async () => Response.json({ ok: true, actorUserId: 'admin', outcome: 'committed' });
+  respondToPreview = async () => new Response('image', { headers: { 'content-type': 'image/webp' } });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(input, 'http://localhost');
       if (url.pathname === '/api/uploads/v1/file/images/A.webp') return Response.json({ message: 'Image file was not found.' }, { status: 404 });
-      if (url.pathname.endsWith('/session')) return Response.json({ user: { uid: 'admin', role: 'a' } });
+      if (url.pathname.endsWith('/session')) return Response.json({ user: { uid: 'moderator', role } });
       if (url.pathname.endsWith('/reports/history')) return Response.json({ items: [], nextCursor: null });
       if (init?.method === 'PATCH' || (init?.method === 'POST' && url.pathname.endsWith('/restore'))) {
         const body = JSON.parse(String(init.body));
@@ -92,6 +124,7 @@ beforeEach(() => {
         return respondToAction(url, body);
       }
       reads.push(url);
+      if (url.pathname.endsWith('/file')) return respondToPreview(url);
       return Response.json({
         items: rows,
         stats: { total: rows.length, byKind: [], byType: [], byStatus: [], byReviewStatus: [] },
@@ -287,6 +320,96 @@ it('captures disable on B separately from review and shows both image versions',
   expect(requests[0].body).toEqual({ action: 'disable', snapshotId: 'B', expectedLifecycleVersion: 2 });
 });
 
+it('lets a reviewer inspect the exact pending screenshot and the public spoiler setting', async () => {
+  role = 'p';
+  mockImageUrls();
+  rows = [{
+    ...row(), frontier: { ...row().frontier, filePath: 'comments/solution.webp', attachmentSpoiler: true },
+    publicSnapshot: { ...row().publicSnapshot!, filePath: 'comments/solution.webp', attachmentSpoiler: false },
+  }];
+  await mount();
+  expect(host.querySelector('img[alt="Comment screenshot under review"]')).toBeTruthy();
+  expect(host.querySelector('img[alt="Currently public image"]')).toBeTruthy();
+  expect(host.querySelector('.inspector')!.textContent).toContain('Screenshot spoilerOn');
+  expect(host.querySelector('.inspector')!.textContent).toContain('Screenshot spoiler: Off');
+  expect(fetch).toHaveBeenCalledWith('/api/moderation/v1/pending/comment/snapshots/B/file', { credentials: 'include' });
+  expect(fetch).toHaveBeenCalledWith('/api/uploads/v1/comments/comment/snapshots/A/file', { credentials: 'omit' });
+  expect(host.textContent).not.toContain('Send to AI Review');
+  expect(host.textContent).not.toContain('Archive _test');
+  await imageEvent('load', 'Currently public image');
+  expect(button('Approve').disabled).toBe(true);
+  await imageEvent('load');
+  await click('Approve');
+  expect(requests[0].body).toMatchObject({ snapshotId: 'B', action: 'approve' });
+});
+
+it('blocks single and batch approval through request and decoding failures until the screenshot loads', async () => {
+  role = 'p';
+  mockImageUrls();
+  rows = [screenshotRow('attached', 'B')];
+  let finish!: (response: Response) => void;
+  respondToPreview = () => new Promise(resolve => { finish = resolve; });
+  await mount();
+  await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Select all visible submissions"]')!.click(); });
+  expect(button('Approve').disabled).toBe(true);
+  expect(button('Approve selected').disabled).toBe(true);
+  await act(async () => {
+    finish(Response.json({ message: 'Screenshot unavailable' }, { status: 503 }));
+  });
+  expect(host.textContent).toContain('Screenshot unavailable');
+  expect(button('Approve').disabled).toBe(true);
+  expect(button('Approve selected').disabled).toBe(true);
+  expect(button('Reject').disabled).toBe(false);
+  expect(requests).toHaveLength(0);
+
+  respondToPreview = async () => new Response('image');
+  await click('Retry image');
+  expect(button('Approve').disabled).toBe(true);
+  await imageEvent('error');
+  expect(host.textContent).toContain('Unable to display this image.');
+  expect(button('Approve selected').disabled).toBe(true);
+  await click('Retry image');
+  await imageEvent('load');
+  expect(button('Approve').disabled).toBe(false);
+  expect(button('Approve selected').disabled).toBe(false);
+});
+
+it('approves a batch only after each exact screenshot version in it has loaded', async () => {
+  role = 'p';
+  mockImageUrls();
+  const text = row('text-only');
+  const textOnly = { ...text, frontier: { ...text.frontier, snapshotId: 'T' } };
+  rows = [screenshotRow('first', 'B'), screenshotRow('second', 'C'), textOnly];
+  await mount();
+  await act(async () => { host.querySelector<HTMLInputElement>('input[aria-label="Select all visible submissions"]')!.click(); });
+  await imageEvent('load');
+  expect(button('Approve selected').disabled).toBe(true);
+
+  await act(async () => { host.querySelectorAll<HTMLButtonElement>('.queue-main')[1].click(); });
+  await flush();
+  await imageEvent('load');
+  expect(button('Approve selected').disabled).toBe(false);
+
+  rows = [screenshotRow('first', 'B'), screenshotRow('second', 'D'), textOnly];
+  await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Refresh"]')!.click(); });
+  await flush();
+  expect(button('Approve').disabled).toBe(true);
+  expect(button('Approve selected').disabled).toBe(true);
+  expect(requests).toHaveLength(0);
+  await imageEvent('load');
+  await click('Approve selected');
+  expect(requests.map(({ body }) => [body.action, body.snapshotId])).toEqual([
+    ['approve', 'B'], ['approve', 'D'], ['approve', 'T'],
+  ]);
+});
+
+it('keeps an ordinary account out of the review queue', async () => {
+  role = 'n';
+  await mount();
+  expect(host.textContent).toContain('Reviewer or administrator role required');
+  expect(reads).toHaveLength(0);
+});
+
 it('restores an author deletion using the inspected lifecycle version and keeps its rejected review', async () => {
   const rejected: PendingSubmission = {
     ...row('archived'),
@@ -319,6 +442,23 @@ it('restores an author deletion using the inspected lifecycle version and keeps 
   expect(inspector.textContent).toContain('Review statusrejected');
   expect(inspector.textContent).toContain('Hidden: no currently public version.');
   expect(inspector.textContent).not.toContain('Restore submission');
+});
+
+it('keeps the restore action and deleted attachment outside reviewer access', async () => {
+  role = 'p';
+  const archived = row('archived');
+  rows = [{
+    ...archived,
+    deletedAt: '2026-11-01',
+    lifecycleVersion: 1,
+    publicSnapshot: null,
+    frontier: { ...archived.frontier, filePath: 'comment-attachments/solution.webp', attachmentSpoiler: true },
+  }];
+  await mount();
+  const inspector = host.querySelector('.inspector')!;
+  expect(inspector.textContent).not.toContain('Restore submission');
+  expect(inspector.textContent).not.toContain('Approve');
+  expect(reads.some(url => url.pathname.endsWith('/file'))).toBe(false);
 });
 
 

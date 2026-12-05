@@ -6,7 +6,7 @@ import type { HistoricalSnapshot, HistoryEvent, PendingSubmission } from './api'
 
 const older: HistoricalSnapshot = {
   snapshotId: 'A', revision: 1, reviewStatus: 'approved', reviewVersion: 9,
-  content: 'First version', filePath: 'ugc/private/A.webp', mimeType: 'image/webp', sizeBytes: 120,
+  attachmentSpoiler: null, content: 'First version', filePath: 'ugc/private/A.webp', mimeType: 'image/webp', sizeBytes: 120,
   creatorUserId: 'author', createdAt: '2026-10-02 09:10:11', creationSource: 'user',
   baselineSnapshotId: null, sourceSnapshotId: null, note: null,
 };
@@ -137,6 +137,30 @@ it('paginates versions, binds corrections to the inspected review, and discards 
   await inspectAndCorrect();
   expect(requestBody(1)).toMatchObject({ expectedReviewVersion: 11 });
   expect(host.textContent).toContain('already matched');
+});
+
+it('requires the displayed historical screenshot to load before an approval correction', async () => {
+  const attached = { ...newer, attachmentSpoiler: true };
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:history-image'; }
+    static revokeObjectURL() {}
+  });
+  fetcher.mockImplementation(async (input, init) => {
+    if (init?.method === 'PATCH') return Response.json({ outcome: 'committed' });
+    return input.endsWith('/file') ? new Response('image') : page([attached]);
+  });
+  await render({ ...item, frontier: attached });
+  await click('Versions');
+  await click('v2');
+  await click('Correct review');
+  await act(async () => host.querySelector<HTMLInputElement>('input[value="approved"]')!.click());
+  const save = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  expect(save.disabled).toBe(true);
+  await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(writes()).toHaveLength(0);
+  await act(async () => host.querySelector('img[alt="Historical image under review"]')!.dispatchEvent(new Event('load')));
+  await click('Save correction');
+  expect(requestBody(0)).toMatchObject({ decision: 'approved', expectedReviewVersion: 3 });
 });
 
 it('reuses a retained snapshot from this submission against the displayed frontier', async () => {
