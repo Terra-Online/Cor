@@ -27,6 +27,7 @@ it.each([
     revision: 2,
     content: null,
     filePath: 'images/B.webp',
+    attachments: [],
     mimeType: 'image/webp',
     sizeBytes: 100,
     reviewStatus: 'approved',

@@ -4,6 +4,7 @@ import {
   listSubmissionHistory, listSubmissionSnapshots,
   type HistoricalSnapshot, type HistoryEvent, type PendingSubmission, type ReviewStatus,
 } from './api';
+import SnapshotImage from './SnapshotImage';
 import './submission-history.css';
 
 type Props = { item: PendingSubmission; onRefresh: (outcome?: string) => Promise<void>; defaultOpen?: boolean };
@@ -133,6 +134,17 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
   const [content, setContent] = useState('');
   const [note, setNote] = useState('');
   const [decision, setDecision] = useState<Decision | ''>('');
+  const [loadedImages, setLoadedImages] = useState(() => new Set<string>());
+  const updatePreview = useCallback((key: string, loaded: boolean) => {
+    setLoadedImages(previous => {
+      const next = new Set(previous);
+      if (loaded) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const images = item.kind === 'image' ? [undefined] : snapshot.attachments;
+  const approvalBlocked = decision === 'approved' && images.some(file => !loadedImages.has(file?.id ?? snapshot.snapshotId));
   const current = snapshot.snapshotId === baseline.snapshotId;
   const canAppend = baseline.reviewStatus !== 'pending_openai' && baseline.reviewStatus !== 'pending_audit';
   const hasReviewVersion = Number.isInteger(snapshot.reviewVersion) && snapshot.reviewVersion >= 0;
@@ -145,7 +157,7 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
   }
   function submit() {
     const reason = note.trim() ? { note: note.trim() } : {};
-    if (mode === 'review' && decision && canCorrect) {
+    if (mode === 'review' && decision && canCorrect && !approvalBlocked) {
       write(async () => {
         const result = await correctSubmissionReview(item.id, snapshot.snapshotId, {
           decision, expectedReviewStatus: snapshot.reviewStatus, expectedReviewVersion: snapshot.reviewVersion, ...reason,
@@ -162,7 +174,9 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
   }
   return <div className="sh-details">
     {snapshot.content !== null && <p className="sh-content">{snapshot.content || '(Empty text)'}</p>}
-    {item.kind === 'image' && snapshot.filePath && <a href={getHistoricalImageUrl(item.id, snapshot.snapshotId)} target="_blank" rel="noreferrer">Open private image (new tab)</a>}
+    {snapshot.filePath && <a href={getHistoricalImageUrl(item.id, snapshot.snapshotId)} target="_blank" rel="noreferrer">Open private image (new tab)</a>}
+    {snapshot.attachments.map((file, index) => <a key={file.id} href={getHistoricalImageUrl(item.id, snapshot.snapshotId, file.id)}
+      target="_blank" rel="noreferrer">Open screenshot {index + 1}{file.spoiler ? ' (spoiler)' : ''}</a>)}
     <dl className="sh-facts">
       <dt>Creator</dt><dd>{snapshot.creatorUserId} · {snapshot.creationSource === 'admin' ? 'Admin' : 'User'}</dd>
       <dt>Created</dt><dd>{displayTime(snapshot.createdAt)}</dd>
@@ -181,6 +195,12 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
       {mode === 'review' ? <>
         <strong>Correct {versionLabel(snapshot)}</strong>
         <small>Current decision · {statuses[snapshot.reviewStatus]} · Review version {snapshot.reviewVersion}</small>
+        {images.map(file => <div className="image-frame" key={file?.id ?? snapshot.snapshotId}>
+          {file && <p>Screenshot spoiler: {file.spoiler ? 'On' : 'Off'}</p>}
+          <SnapshotImage source={{ url: getHistoricalImageUrl(item.id, snapshot.snapshotId, file?.id), credentials: 'include' }}
+            snapshotId={file?.id ?? snapshot.snapshotId} updatePreview={updatePreview} alt="Historical image under review" />
+        </div>)}
+        {approvalBlocked && <p role="status">Load every image before approving.</p>}
         <fieldset className="sh-decisions"><legend>New decision</legend>
           {(['approved', 'rejected'] as const).map(value => <label key={value}>
             <input type="radio" name="correctionDecision" checked={decision === value} value={value} onChange={() => setDecision(value)} />
@@ -196,7 +216,7 @@ function SnapshotDetails({ snapshot, baseline, item, write }: {
       </>}
       <label>Note (optional)<input maxLength={500} value={note} onChange={event => setNote(event.target.value)} /></label>
       <div className="sh-controls">
-        <button type="submit" disabled={(mode === 'review' && !decision) || (mode === 'text' && item.kind === 'comment' && !content.trim())}>
+        <button type="submit" disabled={(mode === 'review' && (!decision || approvalBlocked)) || (mode === 'text' && item.kind === 'comment' && !content.trim())}>
           {mode === 'review' ? 'Save correction' : 'Append revision'}
         </button>
         <button type="button" onClick={() => edit(null)}>Cancel</button>

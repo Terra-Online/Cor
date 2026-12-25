@@ -248,6 +248,8 @@ body:has(.app-shell)::-webkit-scrollbar, .app-shell ::-webkit-scrollbar { displa
 .duplicate-image-card img { width: 100%; aspect-ratio: 4 / 3; display: block; object-fit: contain; background: var(--surface); }
 .duplicate-image-card div { padding: 9px; display: grid; gap: 3px; }
 .duplicate-image-card span { color: var(--muted); font-size: 12px; }
+
+.image-preview-message { text-align: center; padding: 1rem; }
 .coverage-view {
   flex: 1;
   min-height: 0;

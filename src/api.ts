@@ -22,6 +22,7 @@ export type ManagementSnapshot = {
   reviewVersion?: number;
   content: string | null;
   filePath: string | null;
+  attachments: { id: string; spoiler: boolean; sourceSizeBytes: number }[];
   mimeType: string | null;
   sizeBytes: number | null;
   reviewStatus: ReviewStatus;
@@ -493,8 +494,8 @@ function snapshotUrl(id: string, snapshotId: string): string {
   return `${submissionUrl(id)}/snapshots/${encodeURIComponent(snapshotId)}`;
 }
 
-export function getHistoricalImageUrl(id: string, snapshotId: string): string {
-  return `${snapshotUrl(id, snapshotId)}/file`;
+export function getHistoricalImageUrl(id: string, snapshotId: string, attachmentId?: string): string {
+  return `${snapshotUrl(id, snapshotId)}/file` + (attachmentId ? `?attachmentId=${encodeURIComponent(attachmentId)}` : '');
 }
 
 export function correctSubmissionReview(id: string, snapshotId: string, input: ReviewCorrection) {
@@ -570,22 +571,46 @@ export async function runModerationSelected(ids: string[]): Promise<number> {
   return payload.processed;
 }
 
-export async function fetchPublicImageBlobUrl(filePath: string): Promise<string> {
-  const response = await fetch(getPublicImageUrl(filePath), {
-    credentials: 'omit',
-  });
-  if (!response.ok) throw await toApiError(response);
-  return URL.createObjectURL(await response.blob());
+export type SnapshotImageSource = { url: string; credentials: 'include' | 'omit' };
+
+export function isDeleted(item: PendingSubmission): boolean {
+  return Boolean(item.deletedAt ?? item.authorDeletedAt ?? item.adminDeletedAt);
 }
 
 export function getReviewImageUrl(filePath: string): string {
   return `${DATA_API_BASE}/uploads/v1/file/${encodeObjectPath(filePath)}`;
 }
 
-export async function fetchImageBlobUrl(filePath: string): Promise<string> {
-  const response = await fetch(getReviewImageUrl(filePath), {
-    credentials: 'include',
-  });
+export function getSnapshotImageSource(
+  item: PendingSubmission,
+  view: 'frontier' | 'public',
+  isAdmin: boolean,
+  attachmentId?: string,
+): SnapshotImageSource | null {
+  const snapshot = view === 'public' ? item.publicSnapshot : item.frontier;
+  if (!snapshot) return null;
+
+  if (item.kind === 'image') {
+    if (!snapshot.filePath) return null;
+    return view === 'public'
+      ? { url: getPublicImageUrl(snapshot.filePath), credentials: 'omit' }
+      : { url: getReviewImageUrl(snapshot.filePath), credentials: 'include' };
+  }
+
+  if (!attachmentId) return null;
+  const path = `${encodeURIComponent(item.id)}/snapshots/${encodeURIComponent(snapshot.snapshotId)}/attachments/${encodeURIComponent(attachmentId)}`;
+  if (snapshot.snapshotId === item.publicSnapshot?.snapshotId) {
+    return { url: `${DATA_API_BASE}/uploads/v1/comments/${path}`, credentials: 'omit' };
+  }
+  if (!isDeleted(item) &&
+      (snapshot.reviewStatus === 'pending_audit' || snapshot.reviewStatus === 'pending_openai')) {
+    return { url: `${DATA_API_BASE}/moderation/v1/pending/${path}`, credentials: 'include' };
+  }
+  return isAdmin ? { url: getHistoricalImageUrl(item.id, snapshot.snapshotId, attachmentId), credentials: 'include' } : null;
+}
+
+export async function fetchSnapshotImageBlobUrl({ url, credentials }: SnapshotImageSource): Promise<string> {
+  const response = await fetch(url, { credentials });
   if (!response.ok) throw await toApiError(response);
   return URL.createObjectURL(await response.blob());
 }

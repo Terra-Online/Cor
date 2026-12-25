@@ -37,8 +37,9 @@ export function ReviewIcon({ name }: { name: keyof typeof paths }) {
   return <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 
-export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maintenance, inspectorBack, children }: {
+export default function ReviewWorkspace({ user, reviewerOnly, view, onNavigate, toolbar, maintenance, inspectorBack, children }: {
   user?: AdminUser;
+  reviewerOnly?: boolean;
   view?: WorkspaceView;
   onNavigate?: (view: WorkspaceView) => void;
   toolbar?: ReactNode;
@@ -59,7 +60,7 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
         <div id="workspace-navigation" className={menuOpen ? 'workspace-nav open' : 'workspace-nav'}>
           {user && onNavigate && <nav aria-label="Moderation">
             <h2>Moderation</h2>
-            {(Object.entries(viewLabels) as [WorkspaceView, string][]).map(([key, label]) => (
+            {(Object.entries(viewLabels) as [WorkspaceView, string][]).filter(([key]) => !reviewerOnly || (key !== 'coverage' && key !== 'orphans')).map(([key, label]) => (
               <button key={key} type="button" aria-current={view === key ? 'page' : undefined} onClick={() => { onNavigate(key); setMenuOpen(false); }}>
                 <ReviewIcon name={key} />{label}
               </button>
@@ -72,7 +73,7 @@ export default function ReviewWorkspace({ user, view, onNavigate, toolbar, maint
           {maintenance && <div className="workspace-maintenance">{maintenance}</div>}
           <div className="workspace-account">
             <strong>{name || 'Open Endfield Map'}</strong>
-            <small>{user ? 'Administrator' : 'Admin workspace'}</small>
+            <small>{reviewerOnly ? 'Reviewer' : user ? 'Administrator' : 'Admin workspace'}</small>
             {user && <small>OEM ID · {user.uid}</small>}
           </div>
         </div>
